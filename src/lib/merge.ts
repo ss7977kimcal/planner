@@ -71,8 +71,13 @@ export function merge(a: PlannerData, b: PlannerData): PlannerData {
     schedule: pick('plan', a.schedule, b.schedule),
     gcalDone: pick('gcal', a.gcalDone, b.gcalDone),
     lastRollover: [a.lastRollover, b.lastRollover].filter(Boolean).sort().pop() ?? null,
-    // 두 기기가 동시에 캘린더를 만든 드문 경우에도 양쪽이 같은 값으로 수렴하도록 정렬해서 하나 고름
-    calendarId: [a.calendarId, b.calendarId].filter(Boolean).sort()[0] ?? null,
+    // 캘린더 ID는 마지막으로 바꾼 쪽(stamps.calendarId)이 이김. 시각이 같으면 정렬해서 하나로 수렴
+    calendarId:
+      (a.stamps.calendarId ?? 0) > (b.stamps.calendarId ?? 0)
+        ? a.calendarId
+        : (b.stamps.calendarId ?? 0) > (a.stamps.calendarId ?? 0)
+          ? b.calendarId
+          : ([a.calendarId, b.calendarId].filter(Boolean).sort()[0] ?? null),
     updatedAt: Math.max(a.updatedAt, b.updatedAt),
   })
 }

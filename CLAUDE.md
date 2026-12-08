@@ -1,15 +1,20 @@
 # 데일리 플래너 (개인용 웹앱)
 
 ## 개요
-- React 19 + Vite + TypeScript + Tailwind v4, PWA(vite-plugin-pwa), **서버 없음**
-- 플래너 전용 구글 계정 1개 사용. Google Identity Services(GIS) 토큰 로그인
+- React 19 + Vite + TypeScript + Tailwind v4, PWA(vite-plugin-pwa)
+- 플래너 전용 구글 계정 1개 사용. 로그인은 **인증 서버(Cloudflare Worker, `worker/`)** 경유 — 아래 "인증 서버" 참고
 - 데이터: Google Drive **appDataFolder**의 `planner-data.json` (로컬에도 저장, 2분마다 pull, 변경 시 2초 디바운스 push, `lib/merge.ts`로 병합)
 - 화면: 일/주/월 보기, 할 일(체크·기한·이월), 06~23시 시간대별 계획, 메모, 오늘의 영어 회화(중학교 수준 6줄, `src/data/dialogues.json` 30개)
 - UI 문구·코드 주석은 한국어
 
 ## 규칙
-- **모든 답변과 설명은 한국어로 할 것**
-- 클라이언트 ID는 `.env.local`의 `VITE_GOOGLE_CLIENT_ID` — **절대 커밋하지 말 것** (`.gitignore`의 `*.local`로 제외됨)
+- **모든 출력은 한국어로만 쓸 것.** 최종 답변뿐 아니라 작업 중간의 진행 상황 설명, 도구 실행 사이의 짧은 메시지,
+  질문, 계획(할 일 목록) 문구까지 전부 한국어로 쓴다. 영어 문장으로 진행 상황을 알리지 않는다
+  (코드, 명령어, 파일 이름, 오류 원문 인용은 예외)
+- 사용자가 직접 해야 하는 단계(가입, 콘솔 설정, 비밀값 입력 등)가 나오면 한 단계씩 멈추고 화면 순서대로 안내한 뒤 완료를 기다린다
+- 비밀값(클라이언트 보안 비밀 등)은 Claude가 보거나 입력하지 않는다. 사용자가 터미널 프롬프트에 직접 입력하게 한다
+- 클라이언트 ID·보안 비밀·허용 이메일은 **Worker 비밀 변수에만** 있음 — 저장소·앱에 절대 넣지 말 것
+- 앱 로컬 설정은 `.env.local`의 `VITE_AUTH_URL`(인증 서버 주소, `.gitignore`의 `*.local`로 제외됨)
 - 개발 서버: `npm run dev -- --port 5173` / 빌드 확인: `npm run build` (`tsc -b && vite build`)
 - 커밋은 사용자가 화면에서 확인한 뒤에만
 
@@ -17,7 +22,8 @@
 - `src/main.tsx` — Provider 트리: PlannerProvider → SyncProvider → (CalendarProvider) → App
 - `src/store.tsx` — 플래너 데이터 상태(할 일, 계획, 메모, 이월)
 - `src/sync.tsx` — 드라이브 동기화 상태 머신(`SyncStatus`: local/signedOut/reconnect/saving/saved/offline …)
-- `src/lib/google.ts` — GIS 로그인, 토큰 저장, 드라이브 API(`gfetch`)
+- `src/lib/google.ts` — 인증 서버 로그인·토큰 갱신(`startLogin`/`handleAuthRedirect`/`refreshToken`), 드라이브 API(`gfetch`)
+- `worker/` — 인증 서버(Cloudflare Worker). `npx wrangler deploy`로 수동 배포
 - `src/lib/date.ts` — `DateKey`(YYYY-MM-DD) 유틸, 월요일 시작 `monthGrid`/`weekDays`
 - `src/components/` — DayView, WeekView, MonthView, TodoSheet(할 일 추가/수정 바텀 시트), SyncBadge, EnglishCard, ui
 
@@ -34,21 +40,37 @@
     (구글 캘린더는 안 건드림, 병합은 `stamps['gcal:<키>']`). 수정·삭제·기한 불가. 일간 "할 일 n/m 완료"와 주간 "이번 주 할 일 n/m 완료" 개수에 **포함**(`gcalCounts`)
   - 이벤트 날짜는 할 일의 **기한(due)** 기준. 이월(rollover)은 `date`만 바꾸므로 일정은 기한 날짜에 그대로 있음
 
-## 토큰 만료·동기화 동작 (2026-12-08 개선)
-- GIS 토큰은 1시간. 서버가 없어서 갱신에 구글 팝업이 필요하고, 브라우저는 탭 없이 뜨는 팝업을 막음 → 완전 무음 갱신은 불가
-- `sync.tsx`: 만료 5분 전 조용히 갱신 시도 → 막히면 만료 시각에 바로 '다시 연결' 표시 →
-  만료 5분 전부터 앱 아무 곳이나 탭(pointerup/keydown)하면 그 탭으로 자동 갱신(실패 시 30초 쉼)
+## 인증 서버 (2026-12-09, 로그인 유지)
+- 주소: https://planner-auth.planner-auth.workers.dev (Cloudflare 계정은 플래너 계정 Gmail로 가입)
+- 구글 클라우드: **개인 모드(Personal mode)** 프로젝트 `personal-mode-app`, OAuth 클라이언트 `planner-personal`(웹 애플리케이션).
+  플래너 계정만 사용 가능, 7일 토큰 만료·미확인 앱 화면·심사 없음. 리디렉션 URI: `.../callback`. Drive API·Calendar API 사용 설정
+- 흐름: 앱 → `/login`(PKCE·state 쿠키) → 구글 동의 → `/callback`(코드 교환, 이메일이 `ALLOWED_EMAIL`인지 확인,
+  리프레시 토큰을 AES-GCM 암호화해 KV `SESSIONS`에 저장) → 앱으로 `#auth=일회용코드` → `/session`에서 세션 키+첫 토큰 교환
+- 앱은 세션 키(localStorage `planner-session`)로 `/token`을 불러 만료 5분 전·앱 시작·온라인 복귀 때 조용히 갱신(팝업 없음, 실패 시 30초마다 재시도)
+- `/token`이 401(reauth)이면 세션 삭제 → '구글 로그인' 표시. `/logout`은 구글 권한 취소 + 세션 삭제
+- Worker 비밀 변수: `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `ALLOWED_EMAIL`, `ENC_KEY`(사용자가 직접 입력, Claude는 값을 보지 않음).
+  일반 변수 `APP_ORIGINS`(wrangler.toml): CORS·돌아갈 주소 허용 목록
+- 예전 GIS 방식 토큰은 앱 시작 시 `cleanupLegacyAuth()`가 자동 정리
+- 예전 구글 클라우드 프로젝트 `sskim-planner`는 모든 기기가 새 로그인으로 바뀐 뒤 삭제 예정
+
+## "플래너 할 일" 캘린더 이전 (2026-12-09)
+- `calendar.app.created`는 **같은 OAuth 클라이언트가 만든 캘린더만** 접근 가능 → 프로젝트를 바꾸자 예전 캘린더가 404
+- 예전 코드는 404면 새 캘린더를 만들었고, calendarId 병합(정렬 후 첫 값)이 예전 ID로 되돌려 **중복 8개 생성**됨
+- 수정: 저장된 캘린더에 접근 못 하면 자동 생성하지 않고 `CalendarAccessError`로 쓰기 중지(`accessBlocked`).
+  사용자가 배지 메뉴 "새 '플래너 할 일' 캘린더 만들기"를 눌러야만 새로 만듦(`recreateCalendar`, calendarId 비우고 다시 씀)
+- calendarId 병합은 `stamps.calendarId`(마지막으로 바꾼 쪽)가 이김
+
+## 토큰 만료·동기화 동작
 - 새 토큰을 받으면 `tokenVersion` 증가 → 드라이브 `run()` + 캘린더 쓰기·읽기가 밀린 작업을 바로 처리
 - 캘린더 쓰기는 드라이브 저장 상태와 별개: 할 일 변경 1.5초 뒤 반영(세션 첫 드라이브 동기화 이후부터)
-- `requestToken`은 동시 호출 시 팝업 하나로 합침(`inflight`), 응답 없으면 2분 후 실패 처리
+- `refreshToken`은 동시 호출 시 요청 하나로 합침(`inflight`)
 - 저장 배지 메뉴: 드라이브 저장·캘린더 반영·캘린더 불러오기 마지막 시각, 대기 중 여부, 로그인 유효 시각
 
 ## 4단계: GitHub Pages 배포
 - 저장소: GitHub `ss7977kimcal/planner`(공개), 주소 https://ss7977kimcal.github.io/planner/
 - `.github/workflows/deploy.yml`: master push → `npm ci` → 빌드 → Pages 배포
-- 클라이언트 ID는 저장소에 넣지 않고 Actions **저장소 변수** `VITE_GOOGLE_CLIENT_ID`(Settings → Secrets and variables → Actions → Variables)
+- 빌드에 쓰는 Actions **저장소 변수**: `VITE_AUTH_URL`(인증 서버 주소). 예전 `VITE_GOOGLE_CLIENT_ID`는 더 이상 안 씀
 - `vite.config.ts`: 빌드·preview는 base `/planner/`, 개발 서버는 `/`
-- 구글 클라우드 "승인된 자바스크립트 원본": `https://ss7977kimcal.github.io` (경로 없이)
 - 배포 환경 허용 브랜치: Settings → Environments → `github-pages` → Deployment branches 를 **`master`**로 바꿔 둠(2026-12-08).
   빈 저장소에서 Pages를 켜면 `main`만 허용으로 만들어져서 "Branch "master" is not allowed to deploy to github-pages" 오류가 났었음.
   브랜치 이름을 바꾸거나 저장소를 새로 만들면 이 설정도 다시 확인할 것

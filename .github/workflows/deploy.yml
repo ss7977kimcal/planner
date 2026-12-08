@@ -28,19 +28,19 @@ jobs:
 
       - run: npm ci
 
-      - name: Check client ID variable
+      - name: Check auth server variable
         env:
-          VITE_GOOGLE_CLIENT_ID: ${{ vars.VITE_GOOGLE_CLIENT_ID }}
+          VITE_AUTH_URL: ${{ vars.VITE_AUTH_URL }}
         run: |
-          if [ -z "$VITE_GOOGLE_CLIENT_ID" ]; then
-            echo "::error::저장소 변수 VITE_GOOGLE_CLIENT_ID 가 없습니다. Settings → Secrets and variables → Actions → Variables 에 추가하세요."
+          if [ -z "$VITE_AUTH_URL" ]; then
+            echo "::error::저장소 변수 VITE_AUTH_URL(인증 서버 주소)이 없습니다. Settings → Secrets and variables → Actions → Variables 에 추가하세요."
             exit 1
           fi
 
       - name: Build
         env:
-          # 클라이언트 ID는 저장소에 커밋하지 않고 Actions 저장소 변수에서 가져옴
-          VITE_GOOGLE_CLIENT_ID: ${{ vars.VITE_GOOGLE_CLIENT_ID }}
+          # 인증 서버(Cloudflare Worker) 주소. 클라이언트 ID·보안 비밀은 앱이 아니라 인증 서버에만 있음
+          VITE_AUTH_URL: ${{ vars.VITE_AUTH_URL }}
         run: npm run build
 
       - uses: actions/configure-pages@v5

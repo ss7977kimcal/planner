@@ -1,7 +1,11 @@
-// Google Identity Services(토큰 방식) 로그인 + Drive appDataFolder 저장
-// 서버가 없으므로 접근 토큰(1시간 유효)만 사용합니다.
+// 인증 서버(Cloudflare Worker, worker/ 폴더)를 통한 구글 로그인 + Drive appDataFolder 저장
+// - 로그인: 인증 서버로 이동 → 구글 동의 → 돌아오면서 세션 키를 받음(한 번만)
+// - 액세스 토큰(1시간)은 만료 전에 인증 서버 /token 에서 조용히 새로 받음(팝업·탭 불필요)
+// - 리프레시 토큰과 클라이언트 보안 비밀은 인증 서버에만 있음
 
-export const CLIENT_ID = (import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined)?.trim() || ''
+export const AUTH_URL = ((import.meta.env.VITE_AUTH_URL as string | undefined) ?? '').trim().replace(/\/+$/, '')
+/** 인증 서버 주소가 없으면 이 기기에만 저장 */
+export const AUTH_ENABLED = !!AUTH_URL
 
 export const SCOPE_DRIVE = 'https://www.googleapis.com/auth/drive.appdata'
 /** 앱이 만든 캘린더("플래너 할 일")만 만들고 쓰기 */
@@ -12,60 +16,16 @@ export const SCOPE_CAL_READ = 'https://www.googleapis.com/auth/calendar.events.r
 export const SCOPES = [SCOPE_DRIVE, SCOPE_CAL_APP, SCOPE_CAL_READ]
 
 const TOKEN_KEY = 'planner-google-token'
-const CONNECTED_KEY = 'planner-google-connected'
+/** 인증 서버 세션 키(이게 있으면 로그인 유지 상태) */
+const SESSION_KEY = 'planner-session'
 const FILE_ID_KEY = 'planner-drive-file-id'
 const GRANTED_KEY = 'planner-google-granted'
+/** 예전(GIS 팝업 방식) 로그인 표시. 정리용 */
+const OLD_CONNECTED_KEY = 'planner-google-connected'
 const FILE_NAME = 'planner-data.json'
 
 export class AuthError extends Error {}
 export class NetworkError extends Error {}
-
-// ---------- GIS 최소 타입 ----------
-interface TokenResponse {
-  access_token: string
-  expires_in: number
-  scope: string
-  error?: string
-  error_description?: string
-}
-interface TokenClient {
-  requestAccessToken(o?: { prompt?: string; scope?: string }): void
-}
-declare global {
-  interface Window {
-    google?: {
-      accounts: {
-        oauth2: {
-          initTokenClient(cfg: {
-            client_id: string
-            scope: string
-            callback: (r: TokenResponse) => void
-            error_callback?: (e: { type: string; message?: string }) => void
-          }): TokenClient
-          revoke(token: string, done?: () => void): void
-        }
-      }
-    }
-  }
-}
-
-let gisPromise: Promise<void> | null = null
-export function loadGis(): Promise<void> {
-  if (window.google?.accounts?.oauth2) return Promise.resolve()
-  if (!gisPromise)
-    gisPromise = new Promise((resolve, reject) => {
-      const s = document.createElement('script')
-      s.src = 'https://accounts.google.com/gsi/client'
-      s.async = true
-      s.onload = () => resolve()
-      s.onerror = () => {
-        gisPromise = null
-        reject(new NetworkError('구글 로그인 스크립트를 불러오지 못했어요'))
-      }
-      document.head.appendChild(s)
-    })
-  return gisPromise
-}
 
 // ---------- 토큰 ----------
 interface StoredToken {
@@ -83,23 +43,20 @@ function readToken(): StoredToken | null {
   }
 }
 
+function saveToken(token: string, expiresIn: number, scope: string) {
+  localStorage.setItem(TOKEN_KEY, JSON.stringify({ token, expiresAt: Date.now() + expiresIn * 1000, scope }))
+  localStorage.setItem(GRANTED_KEY, scope)
+}
+
 export function getValidToken(): string | null {
   const t = readToken()
   if (t && t.expiresAt - 60_000 > Date.now()) return t.token
   return null
 }
 
-/**
- * 지금까지 허용된 권한(공백 구분).
- * 토큰이 만료돼 지워져도 기억해 두었다가, 다시 연결할 때 같은 권한만 조용히 요청합니다.
- * 2단계 때 받은 토큰(권한 기록 없음)은 드라이브 권한만 있는 것으로 봅니다.
- */
+/** 지금까지 허용된 권한(공백 구분). 토큰이 만료돼 지워져도 기억해 둠 */
 export function grantedScopes(): string {
-  const fromToken = readToken()?.scope
-  if (fromToken) return fromToken
-  const saved = localStorage.getItem(GRANTED_KEY)
-  if (saved) return saved
-  return wasConnected() ? SCOPE_DRIVE : ''
+  return readToken()?.scope || localStorage.getItem(GRANTED_KEY) || ''
 }
 
 /** 지금 저장된 토큰의 만료 시각(ms). 토큰이 없으면 null */
@@ -115,88 +72,119 @@ export function clearToken() {
   localStorage.removeItem(TOKEN_KEY)
 }
 
+/** 로그인 유지 중인지(인증 서버 세션이 있는지) */
 export function wasConnected(): boolean {
-  return localStorage.getItem(CONNECTED_KEY) === '1'
+  return !!localStorage.getItem(SESSION_KEY)
 }
 
-let tokenClient: TokenClient | null = null
-let pending: { resolve: (t: string) => void; reject: (e: Error) => void } | null = null
-/** 진행 중인 토큰 요청(여러 곳에서 동시에 불러도 팝업은 하나만) */
-let inflight: Promise<string> | null = null
+/**
+ * 예전(GIS 팝업 방식) 로그인 흔적 정리. 앱 시작 시 한 번 호출.
+ * 세션 없이 남은 토큰은 예전 방식 토큰이라 곧 만료되고 갱신도 안 되므로 지우고 새 로그인으로 넘어가게 함.
+ * (주소에 #auth= 가 있으면 곧 새 세션이 생기므로 건드리지 않음)
+ * @returns 정리한 게 있었는지
+ */
+export function cleanupLegacyAuth(): boolean {
+  if (wasConnected() || location.hash.startsWith('#auth=')) return false
+  const had = !!localStorage.getItem(TOKEN_KEY) || !!localStorage.getItem(OLD_CONNECTED_KEY)
+  if (!had) return false
+  clearToken()
+  localStorage.removeItem(OLD_CONNECTED_KEY)
+  localStorage.removeItem(GRANTED_KEY)
+  return true
+}
+
+// ---------- 인증 서버 ----------
+
+/** 구글 로그인(동의 화면)으로 이동. 돌아오면 handleAuthRedirect 가 처리 */
+export function startLogin(): void {
+  if (!AUTH_ENABLED) throw new Error('VITE_AUTH_URL 이 설정되지 않았어요')
+  const ret = location.origin + location.pathname
+  location.assign(`${AUTH_URL}/login?return=${encodeURIComponent(ret)}`)
+}
+
+async function authFetch(path: string, init: RequestInit): Promise<Response> {
+  try {
+    return await fetch(`${AUTH_URL}${path}`, init)
+  } catch {
+    throw new NetworkError('인증 서버에 연결하지 못했어요')
+  }
+}
+
+const AUTH_ERRORS: Record<string, string> = {
+  not_allowed: '플래너 계정으로만 로그인할 수 있어요.',
+  access_denied: '로그인을 취소했어요.',
+  no_refresh_token: '로그인 유지 정보를 받지 못했어요. 다시 로그인해 주세요.',
+  expired: '로그인 시간이 지났어요. 다시 로그인해 주세요.',
+}
 
 /**
- * 반드시 사용자 탭(클릭) 안에서 호출하세요. 팝업이 열립니다.
- * - 처음 로그인하거나 all=true(캘린더 권한 허용)면 권한 3개 모두를 동의 화면으로 요청
- * - 그 외(토큰 만료 후 다시 연결)는 이미 허용된 권한만 조용히 요청 → 동의 화면이 반복해서 뜨지 않음
+ * 로그인 후 돌아온 주소(#auth=… 또는 #auth_error=…)를 처리. 앱 시작 시 한 번 호출.
+ * @returns 'ok'(로그인 완료) | 오류 문구 | null(해당 없음)
  */
-export function requestToken(opts: { all?: boolean } = {}): Promise<string> {
-  if (inflight && !opts.all) return inflight
-  const p = doRequestToken(opts).finally(() => {
+export async function handleAuthRedirect(): Promise<string | null> {
+  const m = location.hash.match(/^#(auth|auth_error)=([^&]+)/)
+  if (!m) return null
+  history.replaceState(null, '', location.pathname + location.search) // 주소에서 코드 지우기
+  const value = decodeURIComponent(m[2])
+  if (m[1] === 'auth_error') return AUTH_ERRORS[value] ?? `로그인 실패 (${value})`
+  const res = await authFetch('/session', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ code: value }),
+  })
+  const body = (await res.json().catch(() => ({}))) as {
+    session?: string
+    access_token?: string
+    expires_in?: number
+    scope?: string
+    error?: string
+  }
+  if (!res.ok || !body.session || !body.access_token)
+    return AUTH_ERRORS[body.error ?? ''] ?? `로그인 실패 (${body.error ?? res.status})`
+  localStorage.setItem(SESSION_KEY, body.session)
+  localStorage.removeItem(OLD_CONNECTED_KEY)
+  saveToken(body.access_token, body.expires_in ?? 3600, body.scope ?? '')
+  return 'ok'
+}
+
+/** 진행 중인 갱신(여러 곳에서 동시에 불러도 요청은 하나만) */
+let inflight: Promise<string> | null = null
+
+/** 인증 서버에서 새 액세스 토큰을 조용히 받음. 세션이 무효면 AuthError(세션 삭제) */
+export function refreshToken(): Promise<string> {
+  if (inflight) return inflight
+  const p = (async () => {
+    const sid = localStorage.getItem(SESSION_KEY)
+    if (!sid) throw new AuthError('로그인이 필요해요')
+    const res = await authFetch('/token', { method: 'POST', headers: { Authorization: `Bearer ${sid}` } })
+    if (res.status === 401) {
+      // 리프레시 토큰이 취소·만료됨 → 다시 로그인 필요
+      localStorage.removeItem(SESSION_KEY)
+      clearToken()
+      throw new AuthError('로그인이 만료됐어요. 다시 로그인해 주세요.')
+    }
+    const body = (await res.json().catch(() => ({}))) as { access_token?: string; expires_in?: number; scope?: string }
+    if (!res.ok || !body.access_token) throw new Error(`인증 서버 오류 ${res.status}`)
+    saveToken(body.access_token, body.expires_in ?? 3600, body.scope ?? grantedScopes())
+    return body.access_token
+  })().finally(() => {
     if (inflight === p) inflight = null
   })
   inflight = p
   return p
 }
 
-async function doRequestToken(opts: { all?: boolean }): Promise<string> {
-  if (!CLIENT_ID) throw new Error('VITE_GOOGLE_CLIENT_ID 가 설정되지 않았어요')
-  await loadGis()
-  if (!tokenClient)
-    tokenClient = window.google!.accounts.oauth2.initTokenClient({
-      client_id: CLIENT_ID,
-      scope: SCOPES.join(' '),
-      callback: (r) => {
-        const p = pending
-        pending = null
-        if (r.error || !r.access_token) return p?.reject(new AuthError(r.error_description || r.error || '로그인 실패'))
-        localStorage.setItem(
-          TOKEN_KEY,
-          JSON.stringify({ token: r.access_token, expiresAt: Date.now() + r.expires_in * 1000, scope: r.scope }),
-        )
-        localStorage.setItem(GRANTED_KEY, r.scope)
-        localStorage.setItem(CONNECTED_KEY, '1')
-        p?.resolve(r.access_token)
-      },
-      error_callback: (e) => {
-        const p = pending
-        pending = null
-        const msg =
-          e.type === 'popup_failed_to_open'
-            ? '로그인 창이 차단됐어요. 화면을 한 번 더 탭하거나 브라우저에서 팝업을 허용해 주세요.'
-            : e.type === 'popup_closed'
-              ? '로그인 창이 닫혔어요. 다시 연결을 눌러 주세요.'
-              : e.message || e.type
-        p?.reject(new AuthError(msg))
-      },
-    })
-  return new Promise((resolve, reject) => {
-    pending?.reject(new AuthError('새 요청으로 대체됨'))
-    const me = { resolve, reject }
-    pending = me
-    // 팝업이 응답 없이 남아 있어도 요청이 영원히 걸려 있지 않도록
-    window.setTimeout(() => {
-      if (pending === me) {
-        pending = null
-        reject(new AuthError('로그인 응답 시간 초과'))
-      }
-    }, 2 * 60 * 1000)
-    if (opts.all || !wasConnected()) {
-      tokenClient!.requestAccessToken({ prompt: 'consent', scope: SCOPES.join(' ') })
-    } else {
-      const granted = SCOPES.filter(hasScope)
-      if (!granted.includes(SCOPE_DRIVE)) granted.unshift(SCOPE_DRIVE)
-      tokenClient!.requestAccessToken({ prompt: '', scope: granted.join(' ') })
-    }
-  })
-}
-
-export function signOut() {
-  const t = getValidToken()
-  if (t && window.google?.accounts?.oauth2) window.google.accounts.oauth2.revoke(t)
+export async function signOut() {
+  const sid = localStorage.getItem(SESSION_KEY)
   clearToken()
-  localStorage.removeItem(CONNECTED_KEY)
+  localStorage.removeItem(SESSION_KEY)
   localStorage.removeItem(GRANTED_KEY)
   localStorage.removeItem(FILE_ID_KEY)
+  localStorage.removeItem(OLD_CONNECTED_KEY)
+  if (sid && AUTH_ENABLED)
+    await authFetch('/logout', { method: 'POST', headers: { Authorization: `Bearer ${sid}` }, keepalive: true }).catch(
+      () => {},
+    )
 }
 
 // ---------- 공통 fetch ----------

@@ -34,15 +34,24 @@ const jsonInit = (method: string, body: unknown): RequestInit => ({
 
 // ---------------------------------------------------------------- 쓰기용 캘린더
 
+/** 저장된 "플래너 할 일" 캘린더에 접근할 수 없음(다른 프로젝트가 만들었거나 지워짐). 자동으로 새로 만들지 않음 */
+export class CalendarAccessError extends Error {}
+
 /**
- * 저장된 캘린더 ID가 살아 있으면 그대로, 없거나 지워졌으면 새로 하나 만듭니다.
- * (다른 캘린더 목록은 읽지 않습니다)
+ * 저장된 캘린더 ID가 접근 가능하면 그대로 씁니다.
+ * - 저장된 ID가 없을 때(처음 쓰는 경우)만 새로 만듭니다.
+ * - 저장된 ID가 있는데 접근이 안 되면(calendar.app.created 는 같은 OAuth 클라이언트가 만든 캘린더만 접근 가능)
+ *   중복 생성을 막기 위해 새로 만들지 않고 CalendarAccessError 를 던집니다.
  */
 export async function ensurePlannerCalendar(knownId: string | null): Promise<string> {
   if (knownId) {
     const res = await gfetch(`${CAL}/calendars/${enc(knownId)}?fields=id`)
     if (res.ok) return knownId
-    if (![403, 404, 410].includes(res.status)) await check(res)
+    if ([403, 404, 410].includes(res.status))
+      throw new CalendarAccessError(
+        '"플래너 할 일" 캘린더에 접근할 수 없어서 캘린더 쓰기를 멈췄어요. (로그인한 앱이 만든 캘린더가 아님)',
+      )
+    await check(res)
   }
   const res = await check(
     await gfetch(

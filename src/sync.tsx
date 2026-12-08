@@ -2,18 +2,20 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 import { usePlanner } from './store'
 import { merge, normalize } from './lib/merge'
 import {
+  AUTH_ENABLED,
   AuthError,
-  CLIENT_ID,
   NetworkError,
+  cleanupLegacyAuth,
   createData,
   downloadData,
   getValidToken,
   SCOPE_DRIVE,
   grantedScopes,
+  handleAuthRedirect,
   hasScope,
-  loadGis,
-  requestToken,
+  refreshToken,
   signOut as gSignOut,
+  startLogin,
   tokenExpiresAt,
   updateData,
   wasConnected,
@@ -21,9 +23,9 @@ import {
 import type { PlannerData } from './types'
 
 export type SyncStatus =
-  | 'local' // 클라이언트 ID 없음: 이 기기에만 저장
-  | 'signedOut' // 로그인 전
-  | 'reconnect' // 토큰 만료: 탭해서 다시 연결
+  | 'local' // 인증 서버 주소 없음: 이 기기에만 저장
+  | 'signedOut' // 로그인 전(또는 로그인 유지가 끊김)
+  | 'reconnect' // 드라이브 권한이 없음: 다시 로그인해서 허용 필요
   | 'saving'
   | 'saved'
   | 'offline'
@@ -32,8 +34,9 @@ export type SyncStatus =
 interface Sync {
   status: SyncStatus
   error: string | null
+  /** 로그인(세션이 있으면 조용히 갱신, 없으면 구글 로그인 화면으로 이동) */
   connect: () => Promise<void>
-  /** 캘린더 권한까지 모두 요청(동의 화면) */
+  /** 권한 3개를 다시 요청(구글 동의 화면으로 이동) */
   grantAll: () => Promise<void>
   /** 지금 허용된 권한(공백 구분). 바뀌면 캘린더 기능이 다시 판단 */
   scopes: string
@@ -54,25 +57,30 @@ export const tokenReady = () => !!getValidToken() && hasScope(SCOPE_DRIVE)
 
 const SYNCED_KEY = 'planner-last-synced'
 const SAVED_AT_KEY = 'planner-last-saved-at'
-/** 만료 이 시간 전부터 미리 갱신 시도 */
+/** 만료 이 시간 전에 미리 새 토큰을 받음 */
 const REFRESH_BEFORE_MS = 5 * 60 * 1000
-/** 탭으로 갱신하다 실패(창 닫음 등)하면 이 시간 동안은 다시 띄우지 않음 */
-const GESTURE_COOLDOWN_MS = 30 * 1000
-/** getValidToken 이 토큰을 만료로 보는 여유 시간과 같게 */
-const EXPIRY_MARGIN_MS = 60 * 1000
+/** 갱신이 실패(네트워크 등)하면 이 간격으로 다시 시도 */
+const RETRY_MS = 30 * 1000
 const DEBOUNCE_MS = 2000
 const PULL_INTERVAL_MS = 2 * 60 * 1000
+
+// 예전 방식(GIS 팝업) 토큰은 모듈을 불러올 때 바로 정리 → 첫 화면부터 새 로그인 상태로 판단
+const legacyCleaned = AUTH_ENABLED && cleanupLegacyAuth()
 
 export function SyncProvider({ children }: { children: ReactNode }) {
   const { data, replace } = usePlanner()
   const dataRef = useRef(data)
   dataRef.current = data
 
-  const initial: SyncStatus = !CLIENT_ID ? 'local' : tokenReady() ? 'saving' : wasConnected() ? 'reconnect' : 'signedOut'
+  // 세션이 있으면 토큰이 만료돼 있어도 곧 자동으로 갱신되므로 '저장 중'으로 시작
+  const initial: SyncStatus = !AUTH_ENABLED ? 'local' : wasConnected() ? 'saving' : 'signedOut'
   const [status, setStatus] = useState<SyncStatus>(initial)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(
+    legacyCleaned ? '로그인 방식이 바뀌었어요. 구글 로그인을 한 번만 다시 해 주세요.' : null,
+  )
   const [scopes, setScopes] = useState(grantedScopes)
   const [tokenVersion, setTokenVersion] = useState(0)
+  const [retryTick, setRetryTick] = useState(0)
   const [lastSavedAt, setLastSavedAt] = useState<number | null>(() => Number(localStorage.getItem(SAVED_AT_KEY)) || null)
   const lastSynced = useRef<string>(localStorage.getItem(SYNCED_KEY) ?? '')
   const running = useRef(false)
@@ -92,15 +100,33 @@ export function SyncProvider({ children }: { children: ReactNode }) {
     }
   }
 
+  /** 인증 서버에서 조용히 새 토큰 받기. @returns 성공 여부 */
+  const refresh = useCallback(async (): Promise<boolean> => {
+    try {
+      await refreshToken()
+      setScopes(grantedScopes())
+      setTokenVersion((v) => v + 1)
+      return true
+    } catch (e) {
+      if (e instanceof AuthError) {
+        // 세션이 무효(권한 취소·6개월 미사용 등) → 다시 로그인해야 함
+        setScopes('')
+        setStatus('signedOut')
+        setError(e.message)
+      } else {
+        setStatus(e instanceof NetworkError || !navigator.onLine ? 'offline' : 'error')
+        if (!(e instanceof NetworkError)) setError(e instanceof Error ? e.message : String(e))
+        window.setTimeout(() => setRetryTick((n) => n + 1), RETRY_MS)
+      }
+      return false
+    }
+  }, [])
+
   /** 받기 → 합치기 → (달라졌으면) 올리기 */
   const run = useCallback(async () => {
-    if (!CLIENT_ID) return
+    if (!AUTH_ENABLED) return
     if (running.current) {
       again.current = true
-      return
-    }
-    if (!tokenReady()) {
-      setStatus(wasConnected() ? 'reconnect' : 'signedOut')
       return
     }
     if (!navigator.onLine) {
@@ -108,8 +134,22 @@ export function SyncProvider({ children }: { children: ReactNode }) {
       return
     }
     running.current = true
-    setStatus('saving')
     try {
+      // 토큰이 없거나 만료됐으면 먼저 조용히 갱신
+      if (!getValidToken()) {
+        if (!wasConnected()) {
+          setStatus('signedOut')
+          return
+        }
+        setStatus('saving')
+        if (!(await refresh())) return
+      }
+      if (!hasScope(SCOPE_DRIVE)) {
+        setStatus('reconnect')
+        setError('드라이브 저장 권한이 없어요. 다시 로그인해서 모두 허용해 주세요.')
+        return
+      }
+      setStatus('saving')
       const remote = await downloadData<PlannerData>()
       const local = dataRef.current
       const remoteData = remote ? normalize(remote.data) : null
@@ -123,8 +163,10 @@ export function SyncProvider({ children }: { children: ReactNode }) {
       setError(null)
       setStatus('saved')
     } catch (e) {
-      if (e instanceof AuthError) setStatus('reconnect')
-      else if (e instanceof NetworkError || !navigator.onLine) setStatus('offline')
+      if (e instanceof AuthError) {
+        // 토큰이 서버에서 거절됨(401) → 한 번 갱신하고 다시 시도
+        if (wasConnected() && (await refresh())) again.current = true
+      } else if (e instanceof NetworkError || !navigator.onLine) setStatus('offline')
       else {
         setStatus('error')
         setError(e instanceof Error ? e.message : String(e))
@@ -137,15 +179,15 @@ export function SyncProvider({ children }: { children: ReactNode }) {
         window.setTimeout(run, 300)
       }
     }
-  }, [replace])
+  }, [replace, refresh])
 
-  // 변경 시 2초 디바운스 저장
+  // 변경 시 2초 디바운스 저장(토큰이 만료돼 있으면 run 이 먼저 갱신)
   useEffect(() => {
-    if (!CLIENT_ID) return
+    if (!AUTH_ENABLED) return
     const json = JSON.stringify(data)
     if (json === lastSynced.current) return
-    if (!tokenReady()) {
-      setStatus(wasConnected() ? 'reconnect' : 'signedOut')
+    if (!wasConnected()) {
+      setStatus('signedOut')
       return
     }
     if (!navigator.onLine) {
@@ -157,11 +199,23 @@ export function SyncProvider({ children }: { children: ReactNode }) {
     return () => window.clearTimeout(t)
   }, [data, run])
 
-  // 시작 시 불러오기, 2분마다 다시 불러오기, 온라인 복귀/앱 복귀 시 동기화
+  // 시작 시: 로그인 후 돌아온 경우 처리 → 불러오기. 2분마다, 온라인 복귀/앱 복귀 시 동기화
   useEffect(() => {
-    if (!CLIENT_ID) return
-    loadGis().catch(() => {}) // 로그인 버튼 탭 시 팝업이 막히지 않도록 미리 로드
-    run()
+    if (!AUTH_ENABLED) return
+    let alive = true
+    handleAuthRedirect()
+      .then((r) => {
+        if (!alive) return
+        if (r === 'ok') {
+          setScopes(grantedScopes())
+          setTokenVersion((v) => v + 1)
+          setError(null)
+        } else if (r) {
+          setError(r)
+        }
+      })
+      .catch((e) => alive && setError(e instanceof Error ? e.message : String(e)))
+      .finally(() => alive && run())
     const id = window.setInterval(() => {
       if (document.visibilityState === 'visible') run()
     }, PULL_INTERVAL_MS)
@@ -172,6 +226,7 @@ export function SyncProvider({ children }: { children: ReactNode }) {
     window.addEventListener('offline', onOffline)
     document.addEventListener('visibilitychange', onVisible)
     return () => {
+      alive = false
       window.clearInterval(id)
       window.removeEventListener('online', onOnline)
       window.removeEventListener('offline', onOffline)
@@ -179,95 +234,33 @@ export function SyncProvider({ children }: { children: ReactNode }) {
     }
   }, [run])
 
-  /**
-   * all: 권한 3개 모두 요청(동의 화면) / quiet: 자동 갱신(실패해도 오류 문구 없이 '다시 연결'만 표시)
-   * @returns 새 토큰을 받았는지
-   */
-  const login = useCallback(
-    async (all: boolean, quiet = false): Promise<boolean> => {
-      try {
-        await requestToken({ all })
-        setScopes(grantedScopes())
-        setTokenVersion((v) => v + 1)
-        if (!hasScope(SCOPE_DRIVE)) {
-          setStatus('reconnect')
-          setError('드라이브 저장 권한은 꼭 필요해요. 다시 연결을 누르고 체크해 주세요.')
-          return true
-        }
-        await run()
-        return true
-      } catch (e) {
-        if (quiet) {
-          // 자동 갱신 실패(브라우저가 팝업을 막음 등): 토큰이 아직 살아 있으면 그대로, 만료됐으면 '다시 연결'
-          if (!tokenReady()) setStatus(wasConnected() ? 'reconnect' : 'signedOut')
-        } else if (e instanceof NetworkError) setStatus('offline')
-        else if (all && tokenReady()) {
-          // 캘린더 권한 창을 닫은 경우: 드라이브 저장은 그대로 유지
-          setError(null)
-        } else {
-          setStatus(wasConnected() ? 'reconnect' : 'signedOut')
-          setError(e instanceof Error ? e.message : String(e))
-        }
-        return false
-      }
-    },
-    [run],
-  )
-  const connect = useCallback(async () => {
-    await login(false)
-  }, [login])
-  const grantAll = useCallback(async () => {
-    await login(true)
-  }, [login])
-
   // ---------------------------------------------------------------- 토큰 자동 갱신
-  // 서버가 없어서 토큰 갱신에는 구글 팝업이 잠깐 필요하고, 브라우저는 탭 없이 뜨는 팝업을 막습니다.
-  // 1) 만료 5분 전: 조용히 갱신 시도(막히면 그냥 넘어감)
-  // 2) 만료 시각: 바로 '다시 연결' 표시
-  // 3) 만료 직전·만료 후 앱 아무 곳이나 탭하면: 그 탭으로 자동 갱신 → 밀린 저장·캘린더 쓰기 바로 처리
-  const triedFor = useRef<number | null>(null)
-  const gestureFailedAt = useRef(0)
-
+  // 만료 5분 전에 인증 서버에서 조용히 새 토큰을 받음(팝업·탭 불필요). 실패하면 30초마다 다시 시도
   useEffect(() => {
-    if (!CLIENT_ID || !wasConnected()) return
-    const exp = tokenExpiresAt()
-    if (!exp) return
-    const timers: number[] = []
-    const now = Date.now()
-    if (triedFor.current !== exp) {
-      timers.push(
-        window.setTimeout(() => {
-          triedFor.current = exp
-          login(false, true)
-        }, Math.max(0, exp - REFRESH_BEFORE_MS - now)),
-      )
-    }
-    timers.push(
-      window.setTimeout(() => {
-        if (!tokenReady()) setStatus(wasConnected() ? 'reconnect' : 'signedOut')
-      }, Math.max(0, exp - EXPIRY_MARGIN_MS - now + 500)),
+    if (!AUTH_ENABLED || !wasConnected()) return
+    const exp = tokenExpiresAt() ?? 0
+    const t = window.setTimeout(
+      () => {
+        refresh().then((ok) => {
+          if (ok) run()
+        })
+      },
+      Math.max(0, exp - REFRESH_BEFORE_MS - Date.now()),
     )
-    return () => timers.forEach((t) => window.clearTimeout(t))
-  }, [tokenVersion, status, login])
+    return () => window.clearTimeout(t)
+  }, [tokenVersion, retryTick, refresh, run])
 
-  useEffect(() => {
-    if (!CLIENT_ID) return
-    const onGesture = () => {
-      if (!wasConnected()) return
-      const exp = tokenExpiresAt() ?? 0
-      if (exp - Date.now() > REFRESH_BEFORE_MS) return // 아직 넉넉함
-      if (Date.now() - gestureFailedAt.current < GESTURE_COOLDOWN_MS) return
-      login(false, true).then((ok) => {
-        if (!ok) gestureFailedAt.current = Date.now()
-      })
+  const connect = useCallback(async () => {
+    if (wasConnected()) {
+      if (await refresh()) await run()
+    } else {
+      startLogin()
     }
-    document.addEventListener('pointerup', onGesture, true)
-    document.addEventListener('keydown', onGesture, true)
-    return () => {
-      document.removeEventListener('pointerup', onGesture, true)
-      document.removeEventListener('keydown', onGesture, true)
-    }
-  }, [login])
+  }, [refresh, run])
+
+  const grantAll = useCallback(async () => {
+    startLogin()
+  }, [])
 
   const signOut = useCallback(() => {
     gSignOut()
@@ -275,6 +268,7 @@ export function SyncProvider({ children }: { children: ReactNode }) {
     setLastSavedAt(null)
     localStorage.removeItem(SAVED_AT_KEY)
     setScopes('')
+    setError(null)
     setStatus('signedOut')
   }, [])
 
@@ -288,7 +282,7 @@ export function SyncProvider({ children }: { children: ReactNode }) {
         scopes,
         tokenVersion,
         lastSavedAt,
-        pendingSave: !!CLIENT_ID && JSON.stringify(data) !== lastSynced.current,
+        pendingSave: AUTH_ENABLED && JSON.stringify(data) !== lastSynced.current,
         syncNow: run,
         signOut,
       }}

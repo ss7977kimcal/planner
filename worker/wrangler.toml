@@ -1,0 +1,14 @@
+# 플래너 인증 서버 설정
+# 비밀값(GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, ALLOWED_EMAIL, ENC_KEY)은 여기에 쓰지 말고
+# `npx wrangler secret put 이름` 으로만 넣습니다.
+name = "planner-auth"
+main = "src/index.ts"
+compatibility_date = "2025-06-01"
+
+[vars]
+APP_ORIGINS = "https://ss7977kimcal.github.io,http://localhost:5173"
+
+# KV 네임스페이스 ID는 `npx wrangler kv namespace create SESSIONS` 실행 후 채웁니다.
+[[kv_namespaces]]
+binding = "SESSIONS"
+id = "3595b6a97304417fa8661ca8645d5b07"

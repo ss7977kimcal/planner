@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { usePlanner } from './store'
 import { useSync } from './sync'
 import { AuthError, NetworkError, SCOPE_CAL_APP, SCOPE_CAL_READ, getValidToken } from './lib/google'
-import { ensurePlannerCalendar, fetchPrimaryEvents, reconcileTodos, type GEventMap } from './lib/calendar'
+import { CalendarAccessError, ensurePlannerCalendar, fetchPrimaryEvents, reconcileTodos, type GEventMap } from './lib/calendar'
 import type { DateKey } from './lib/date'
 import type { PlannerData } from './types'
 
@@ -23,6 +23,10 @@ interface CalendarCtx {
   lastReadAt: number | null
   /** 아직 캘린더에 반영되지 않은 할 일 변경이 있는지 */
   pendingWrite: boolean
+  /** 저장된 "플래너 할 일" 캘린더에 접근할 수 없어 쓰기가 멈춘 상태 */
+  accessBlocked: boolean
+  /** 사용자가 직접 누를 때만: 새 "플래너 할 일" 캘린더를 만들고 할 일 일정을 모두 다시 씀 */
+  recreateCalendar: () => void
 }
 
 const Ctx = createContext<CalendarCtx | null>(null)
@@ -60,6 +64,7 @@ export function CalendarProvider({ children }: { children: ReactNode }) {
   const writeAgain = useRef(false)
   const lastWritten = useRef<{ sig: string; at: number }>({ sig: '', at: 0 })
   const [writtenSig, setWrittenSig] = useState('')
+  const [accessBlocked, setAccessBlocked] = useState(false)
   const [lastWrittenAt, setLastWrittenAt] = useState<number | null>(
     () => Number(localStorage.getItem(WRITTEN_AT_KEY)) || null,
   )
@@ -76,7 +81,9 @@ export function CalendarProvider({ children }: { children: ReactNode }) {
     try {
       const snap = dataRef.current
       const calendarId = await ensurePlannerCalendar(snap.calendarId)
-      if (calendarId !== snap.calendarId) replace((d) => ({ ...d, calendarId }))
+      if (calendarId !== snap.calendarId)
+        // 캘린더 ID를 바꾼 시각을 남겨, 기기 간 병합 때 최신 값이 이기게 함
+        replace((d) => ({ ...d, calendarId, stamps: { ...d.stamps, calendarId: Date.now() } }))
       const ids = await reconcileTodos(calendarId, snap.todos, snap.deleted)
       // 이벤트 ID 기록(내용은 그대로라 updatedAt 은 올리지 않음)
       replace((d) => {
@@ -103,9 +110,13 @@ export function CalendarProvider({ children }: { children: ReactNode }) {
       setWrittenSig(sig)
       setLastWrittenAt(now)
       localStorage.setItem(WRITTEN_AT_KEY, String(now))
+      setAccessBlocked(false)
       setError(null)
     } catch (e) {
-      if (!(e instanceof AuthError || e instanceof NetworkError)) {
+      if (e instanceof CalendarAccessError) {
+        setAccessBlocked(true)
+        setError(e.message)
+      } else if (!(e instanceof AuthError || e instanceof NetworkError)) {
         console.error(e)
         setError(e instanceof Error ? e.message : String(e))
       }
@@ -183,10 +194,28 @@ export function CalendarProvider({ children }: { children: ReactNode }) {
     if (!canRead && !canWrite) setError(null)
   }, [canRead, canWrite])
 
+  const recreateCalendar = useCallback(() => {
+    // 캘린더 ID를 비우면(최신 시각 기록) 다음 쓰기에서 새 캘린더를 만들고 기한 있는 할 일을 모두 다시 씀
+    setAccessBlocked(false)
+    setError(null)
+    replace((d) => ({ ...d, calendarId: null, stamps: { ...d.stamps, calendarId: Date.now() } }))
+  }, [replace])
+
   const pendingWrite = canWrite && signature !== writtenSig
   const value = useMemo(
-    () => ({ events, setRange, error, canWrite, canRead, lastWrittenAt, lastReadAt, pendingWrite }),
-    [events, setRange, error, canWrite, canRead, lastWrittenAt, lastReadAt, pendingWrite],
+    () => ({
+      events,
+      setRange,
+      error,
+      canWrite,
+      canRead,
+      lastWrittenAt,
+      lastReadAt,
+      pendingWrite,
+      accessBlocked,
+      recreateCalendar,
+    }),
+    [events, setRange, error, canWrite, canRead, lastWrittenAt, lastReadAt, pendingWrite, accessBlocked, recreateCalendar],
   )
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>
 }
