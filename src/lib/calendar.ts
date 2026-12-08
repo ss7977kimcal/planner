@@ -9,7 +9,6 @@ const CAL = 'https://www.googleapis.com/calendar/v3'
 export const PLANNER_CALENDAR_NAME = '플래너 할 일'
 /** 이벤트 extendedProperties.private 에 넣는 할 일 ID 키 */
 const TODO_KEY = 'plannerTodoId'
-const DONE_PREFIX = '✓ '
 
 export class ApiError extends Error {
   constructor(
@@ -105,7 +104,7 @@ export function eventIdFor(todoId: string): string {
 
 function desiredEvent(t: Todo) {
   return {
-    summary: (t.done ? DONE_PREFIX : '') + t.title,
+    summary: t.title,
     start: { date: t.due! },
     end: { date: addDays(t.due!, 1) },
   }
@@ -150,59 +149,67 @@ async function deleteEvent(calendarId: string, eventId: string) {
   await check(res)
 }
 
-/** 다른 기기에서 막 만든 할 일일 수 있으니, 주인 없는 이벤트는 10분 지나야 삭제 */
-const ORPHAN_GRACE_MS = 10 * 60 * 1000
+export interface ReconcileResult {
+  /** 할 일 ID → 이벤트 ID (캘린더에 있어야 하는 할 일만) */
+  ids: Record<string, string>
+  /** 지우지 못한 이벤트 개수(다음 점검 때 다시 시도) */
+  failed: number
+}
+
+/** 캘린더에 일정이 있어야 하는 할 일: 기한이 있고 아직 완료하지 않은 것 */
+export const wantsEvent = (t: Todo) => !!t.due && !t.done
 
 /**
- * 할 일 목록과 "플래너 할 일" 캘린더를 맞춥니다.
- * - 기한 있는 할 일 → 종일 일정 생성/수정 (완료면 "✓ " 접두어)
- * - 같은 할 일 ID의 이벤트가 여러 개면 하나만 남김
- * - 할 일 삭제/기한 삭제 → 이벤트 삭제
- * @returns 할 일 ID → 이벤트 ID
+ * "플래너 할 일" 캘린더를 앱의 할 일 목록과 **완전히 똑같이** 맞춥니다(앱 전용 캘린더).
+ * - 미완료 + 기한 있는 할 일 → 종일 일정 생성/수정(빠진 건 만들기)
+ * - 그 밖의 일정은 모두 삭제: 완료한 할 일, 삭제·기한 삭제된 할 일, 앱에 없는 할 일,
+ *   할 일 ID가 없는 일정(직접 넣은 것 포함), 같은 할 일의 중복
+ * - 삭제가 실패해도 나머지는 계속 처리하고 실패 개수를 돌려줌
  */
-export async function reconcileTodos(
-  calendarId: string,
-  todos: Todo[],
-  deleted: Record<string, number>,
-): Promise<Record<string, string>> {
+export async function reconcileTodos(calendarId: string, todos: Todo[]): Promise<ReconcileResult> {
   const events = await listAll(calendarId, 'showDeleted=false')
   const byTodo = new Map<string, CalEvent[]>()
+  const extra: CalEvent[] = []
   for (const e of events) {
     const tid = e.extendedProperties?.private?.[TODO_KEY]
-    if (!tid) continue // 사용자가 폰에서 직접 넣은 일정 등은 건드리지 않음
-    byTodo.set(tid, [...(byTodo.get(tid) ?? []), e])
+    if (tid) byTodo.set(tid, [...(byTodo.get(tid) ?? []), e])
+    else extra.push(e)
   }
 
-  const result: Record<string, string> = {}
-  const wanted = todos.filter((t) => t.due)
+  const ids: Record<string, string> = {}
+  const wanted = todos.filter(wantsEvent)
   const wantedIds = new Set(wanted.map((t) => t.id))
-  const knownIds = new Set(todos.map((t) => t.id))
+  let failed = 0
+  const remove = async (e: CalEvent) => {
+    try {
+      await deleteEvent(calendarId, e.id)
+    } catch (err) {
+      if (err instanceof AuthError || err instanceof NetworkError) throw err
+      console.error(err)
+      failed++
+    }
+  }
 
   for (const t of wanted) {
     const list = byTodo.get(t.id) ?? []
     const keep =
       list.find((e) => e.id === eventIdFor(t.id)) ?? list.find((e) => e.id === t.calendarEventId) ?? list[0]
-    for (const e of list) if (e !== keep) await deleteEvent(calendarId, e.id)
+    for (const e of list) if (e !== keep) await remove(e)
 
     const want = desiredEvent(t)
     if (!keep) {
-      result[t.id] = await insertEvent(calendarId, t)
+      ids[t.id] = await insertEvent(calendarId, t)
     } else {
       if (keep.summary !== want.summary || keep.start?.date !== want.start.date || keep.end?.date !== want.end.date)
         await patchEvent(calendarId, keep.id, t)
-      result[t.id] = keep.id
+      ids[t.id] = keep.id
     }
   }
 
-  for (const [tid, list] of byTodo) {
-    if (wantedIds.has(tid)) continue
-    const known = knownIds.has(tid) || !!deleted[tid]
-    for (const e of list) {
-      const age = Date.now() - Date.parse(e.updated ?? '0')
-      if (known || age > ORPHAN_GRACE_MS) await deleteEvent(calendarId, e.id)
-    }
-  }
-  return result
+  // 앱 목록에 없는 일정은 모두 삭제(유예 없음)
+  for (const [tid, list] of byTodo) if (!wantedIds.has(tid)) for (const e of list) await remove(e)
+  for (const e of extra) await remove(e)
+  return { ids, failed }
 }
 
 // ---------------------------------------------------------------- 기본 캘린더 읽기
