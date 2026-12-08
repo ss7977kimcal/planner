@@ -4,6 +4,7 @@ import { useSync } from './sync'
 import { AuthError, NetworkError, SCOPE_CAL_APP, SCOPE_CAL_READ, getValidToken } from './lib/google'
 import { ensurePlannerCalendar, fetchPrimaryEvents, reconcileTodos, type GEventMap } from './lib/calendar'
 import type { DateKey } from './lib/date'
+import type { PlannerData } from './types'
 
 interface CalendarCtx {
   /** 기본 캘린더 일정(날짜별). 불러온 적 없는 날짜는 키가 없음 */
@@ -16,18 +17,30 @@ interface CalendarCtx {
   canWrite: boolean
   /** 기본 캘린더 읽기 권한이 있는지 */
   canRead: boolean
+  /** 마지막으로 "플래너 할 일" 캘린더에 반영(쓰기)한 시각 */
+  lastWrittenAt: number | null
+  /** 마지막으로 기본 캘린더 일정을 불러온 시각 */
+  lastReadAt: number | null
+  /** 아직 캘린더에 반영되지 않은 할 일 변경이 있는지 */
+  pendingWrite: boolean
 }
 
 const Ctx = createContext<CalendarCtx | null>(null)
 
 const REFRESH_MS = 2 * 60 * 1000
-const WRITE_DEBOUNCE_MS = 2500
+/** 할 일을 바꾸고 이만큼 지나면 캘린더에 반영(드라이브 저장과 별개) */
+const WRITE_DEBOUNCE_MS = 1500
+const WRITTEN_AT_KEY = 'planner-cal-written-at'
+
+/** 캘린더에 반영할 내용의 요약: 이게 바뀌면 다시 쓰기 */
+const sigOf = (d: PlannerData) =>
+  JSON.stringify([d.calendarId, d.todos.filter((t) => t.due).map((t) => [t.id, t.title, t.done, t.due])])
 /** 바뀐 게 없어도 이 간격으로 한 번씩 캘린더를 점검(다른 기기에서 생긴 중복 정리 등) */
 const RECHECK_MS = 10 * 60 * 1000
 
 export function CalendarProvider({ children }: { children: ReactNode }) {
   const { data, replace } = usePlanner()
-  const { status, scopes } = useSync()
+  const { status, scopes, tokenVersion } = useSync()
   // 캘린더 권한은 각각 따로 판단: 없으면 그 기능만 꺼지고 드라이브 저장은 그대로
   const canWrite = scopes.split(' ').includes(SCOPE_CAL_APP)
   const canRead = scopes.split(' ').includes(SCOPE_CAL_READ)
@@ -46,15 +59,12 @@ export function CalendarProvider({ children }: { children: ReactNode }) {
   const writing = useRef(false)
   const writeAgain = useRef(false)
   const lastWritten = useRef<{ sig: string; at: number }>({ sig: '', at: 0 })
-
-  const signature = useMemo(
-    () =>
-      JSON.stringify([
-        data.calendarId,
-        data.todos.filter((t) => t.due).map((t) => [t.id, t.title, t.done, t.due]),
-      ]),
-    [data.calendarId, data.todos],
+  const [writtenSig, setWrittenSig] = useState('')
+  const [lastWrittenAt, setLastWrittenAt] = useState<number | null>(
+    () => Number(localStorage.getItem(WRITTEN_AT_KEY)) || null,
   )
+
+  const signature = useMemo(() => sigOf(data), [data])
 
   const write = useCallback(async () => {
     if (!canWrite || !getValidToken() || !navigator.onLine) return
@@ -86,7 +96,13 @@ export function CalendarProvider({ children }: { children: ReactNode }) {
         })
         return changed ? { ...d, todos } : d
       })
-      lastWritten.current = { sig: signature, at: Date.now() }
+      // 실제로 반영한 스냅샷 기준으로 기록 → 그사이 바뀐 내용은 다음 쓰기에서 처리
+      const sig = sigOf({ ...snap, calendarId })
+      const now = Date.now()
+      lastWritten.current = { sig, at: now }
+      setWrittenSig(sig)
+      setLastWrittenAt(now)
+      localStorage.setItem(WRITTEN_AT_KEY, String(now))
       setError(null)
     } catch (e) {
       if (!(e instanceof AuthError || e instanceof NetworkError)) {
@@ -100,20 +116,21 @@ export function CalendarProvider({ children }: { children: ReactNode }) {
         window.setTimeout(write, 300)
       }
     }
-    // signature 는 기록용으로만 사용
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [replace, signature, canWrite])
+  }, [replace, canWrite])
 
+  // 할 일이 바뀌면 드라이브 저장을 기다리지 않고 1.5초 뒤 바로 반영.
+  // 토큰이 없어 못 쓴 경우 tokenVersion(새 토큰)이 바뀌면 다시 시도, status 변화(온라인 복귀 등) 때도 점검
   useEffect(() => {
-    if (!canWrite || !driveReady || status !== 'saved') return
+    if (!canWrite || !driveReady) return
     const stale = Date.now() - lastWritten.current.at > RECHECK_MS
     if (signature === lastWritten.current.sig && !stale) return
     const t = window.setTimeout(write, WRITE_DEBOUNCE_MS)
     return () => window.clearTimeout(t)
-  }, [canWrite, driveReady, status, signature, write])
+  }, [canWrite, driveReady, status, signature, write, tokenVersion])
 
   // ---------------------------------------------------------------- 읽기: 기본 캘린더
   const [events, setEvents] = useState<GEventMap>({})
+  const [lastReadAt, setLastReadAt] = useState<number | null>(null)
   const [range, setRangeState] = useState<[DateKey, DateKey] | null>(null)
   const rangeRef = useRef(range)
   rangeRef.current = range
@@ -128,6 +145,7 @@ export function CalendarProvider({ children }: { children: ReactNode }) {
     try {
       const map = await fetchPrimaryEvents(r[0], r[1])
       setEvents((prev) => ({ ...prev, ...map }))
+      setLastReadAt(Date.now())
     } catch (e) {
       if (!(e instanceof AuthError || e instanceof NetworkError)) {
         console.error(e)
@@ -136,11 +154,11 @@ export function CalendarProvider({ children }: { children: ReactNode }) {
     }
   }, [canRead])
 
-  // 보고 있는 기간이 바뀌거나 로그인 상태가 정상이 되면 불러오기
+  // 보고 있는 기간이 바뀌거나, 로그인 상태가 정상이 되거나, 새 토큰을 받으면 불러오기
   const connected = status === 'saved' || status === 'saving'
   useEffect(() => {
     if (connected) read()
-  }, [range, connected, read])
+  }, [range, connected, read, tokenVersion])
 
   // 2분마다, 앱으로 돌아올 때 다시 불러오기
   useEffect(() => {
@@ -165,9 +183,10 @@ export function CalendarProvider({ children }: { children: ReactNode }) {
     if (!canRead && !canWrite) setError(null)
   }, [canRead, canWrite])
 
+  const pendingWrite = canWrite && signature !== writtenSig
   const value = useMemo(
-    () => ({ events, setRange, error, canWrite, canRead }),
-    [events, setRange, error, canWrite, canRead],
+    () => ({ events, setRange, error, canWrite, canRead, lastWrittenAt, lastReadAt, pendingWrite }),
+    [events, setRange, error, canWrite, canRead, lastWrittenAt, lastReadAt, pendingWrite],
   )
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>
 }

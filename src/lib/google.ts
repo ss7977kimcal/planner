@@ -102,6 +102,11 @@ export function grantedScopes(): string {
   return wasConnected() ? SCOPE_DRIVE : ''
 }
 
+/** 지금 저장된 토큰의 만료 시각(ms). 토큰이 없으면 null */
+export function tokenExpiresAt(): number | null {
+  return readToken()?.expiresAt ?? null
+}
+
 export function hasScope(scope: string): boolean {
   return grantedScopes().split(' ').includes(scope)
 }
@@ -116,13 +121,24 @@ export function wasConnected(): boolean {
 
 let tokenClient: TokenClient | null = null
 let pending: { resolve: (t: string) => void; reject: (e: Error) => void } | null = null
+/** 진행 중인 토큰 요청(여러 곳에서 동시에 불러도 팝업은 하나만) */
+let inflight: Promise<string> | null = null
 
 /**
  * 반드시 사용자 탭(클릭) 안에서 호출하세요. 팝업이 열립니다.
  * - 처음 로그인하거나 all=true(캘린더 권한 허용)면 권한 3개 모두를 동의 화면으로 요청
  * - 그 외(토큰 만료 후 다시 연결)는 이미 허용된 권한만 조용히 요청 → 동의 화면이 반복해서 뜨지 않음
  */
-export async function requestToken(opts: { all?: boolean } = {}): Promise<string> {
+export function requestToken(opts: { all?: boolean } = {}): Promise<string> {
+  if (inflight && !opts.all) return inflight
+  const p = doRequestToken(opts).finally(() => {
+    if (inflight === p) inflight = null
+  })
+  inflight = p
+  return p
+}
+
+async function doRequestToken(opts: { all?: boolean }): Promise<string> {
   if (!CLIENT_ID) throw new Error('VITE_GOOGLE_CLIENT_ID 가 설정되지 않았어요')
   await loadGis()
   if (!tokenClient)
@@ -144,11 +160,26 @@ export async function requestToken(opts: { all?: boolean } = {}): Promise<string
       error_callback: (e) => {
         const p = pending
         pending = null
-        p?.reject(new AuthError(e.message || e.type))
+        const msg =
+          e.type === 'popup_failed_to_open'
+            ? '로그인 창이 차단됐어요. 화면을 한 번 더 탭하거나 브라우저에서 팝업을 허용해 주세요.'
+            : e.type === 'popup_closed'
+              ? '로그인 창이 닫혔어요. 다시 연결을 눌러 주세요.'
+              : e.message || e.type
+        p?.reject(new AuthError(msg))
       },
     })
   return new Promise((resolve, reject) => {
-    pending = { resolve, reject }
+    pending?.reject(new AuthError('새 요청으로 대체됨'))
+    const me = { resolve, reject }
+    pending = me
+    // 팝업이 응답 없이 남아 있어도 요청이 영원히 걸려 있지 않도록
+    window.setTimeout(() => {
+      if (pending === me) {
+        pending = null
+        reject(new AuthError('로그인 응답 시간 초과'))
+      }
+    }, 2 * 60 * 1000)
     if (opts.all || !wasConnected()) {
       tokenClient!.requestAccessToken({ prompt: 'consent', scope: SCOPES.join(' ') })
     } else {
