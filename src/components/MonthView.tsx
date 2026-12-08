@@ -1,6 +1,7 @@
 import { ArrowRight } from 'lucide-react'
 import { formatLong, fromKey, monthGrid, sameMonth, weekdayIndex, type DateKey } from '../lib/date'
 import { dueOn, scheduleOn, usePlanner } from '../store'
+import { useCalendar } from '../calendar'
 import { Card } from './ui'
 import { ItemRow, dayItems } from './WeekView'
 
@@ -16,8 +17,9 @@ export function MonthView({
   onOpenDay: (d: DateKey) => void
 }) {
   const { data, today } = usePlanner()
+  const { events } = useCalendar()
   const grid = monthGrid(date)
-  const items = dayItems(data, date)
+  const items = dayItems(data, date, events[date])
 
   return (
     <div className="space-y-3">
@@ -42,6 +44,7 @@ export function MonthView({
             const selected = d === date
             const hasDue = dueOn(data, d).some((t) => !t.done)
             const hasPlan = scheduleOn(data, d).length > 0
+            const hasGcal = (events[d]?.length ?? 0) > 0
             const color = wd === 6 ? 'text-blue-600' : wd === 0 ? 'text-red-500' : 'text-ink'
             return (
               <button
@@ -64,6 +67,7 @@ export function MonthView({
                 <span className="flex h-[6px] gap-[3px]">
                   {hasDue && <span className="h-[6px] w-[6px] rounded-full bg-overdue" />}
                   {hasPlan && <span className="h-[6px] w-[6px] rounded-full bg-due-today" />}
+                  {hasGcal && <span className="h-[6px] w-[6px] rounded-full bg-gcal" />}
                 </span>
               </button>
             )
@@ -77,6 +81,10 @@ export function MonthView({
           <span className="flex items-center gap-1.5">
             <span className="h-[6px] w-[6px] rounded-full bg-due-today" />
             일정
+          </span>
+          <span className="flex items-center gap-1.5">
+            <span className="h-[6px] w-[6px] rounded-full bg-gcal" />
+            구글 캘린더
           </span>
         </div>
       </section>

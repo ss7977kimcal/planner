@@ -3,14 +3,18 @@
 
 export const CLIENT_ID = (import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined)?.trim() || ''
 
-export const SCOPES = [
-  'https://www.googleapis.com/auth/drive.appdata',
-  'https://www.googleapis.com/auth/calendar.app.created',
-]
+export const SCOPE_DRIVE = 'https://www.googleapis.com/auth/drive.appdata'
+/** 앱이 만든 캘린더("플래너 할 일")만 만들고 쓰기 */
+export const SCOPE_CAL_APP = 'https://www.googleapis.com/auth/calendar.app.created'
+/** 기본 캘린더 일정 읽기 전용 */
+export const SCOPE_CAL_READ = 'https://www.googleapis.com/auth/calendar.events.readonly'
+
+export const SCOPES = [SCOPE_DRIVE, SCOPE_CAL_APP, SCOPE_CAL_READ]
 
 const TOKEN_KEY = 'planner-google-token'
 const CONNECTED_KEY = 'planner-google-connected'
 const FILE_ID_KEY = 'planner-drive-file-id'
+const GRANTED_KEY = 'planner-google-granted'
 const FILE_NAME = 'planner-data.json'
 
 export class AuthError extends Error {}
@@ -25,7 +29,7 @@ interface TokenResponse {
   error_description?: string
 }
 interface TokenClient {
-  requestAccessToken(o?: { prompt?: string }): void
+  requestAccessToken(o?: { prompt?: string; scope?: string }): void
 }
 declare global {
   interface Window {
@@ -67,16 +71,39 @@ export function loadGis(): Promise<void> {
 interface StoredToken {
   token: string
   expiresAt: number
+  /** 실제로 허용된 권한(공백 구분) */
+  scope?: string
+}
+
+function readToken(): StoredToken | null {
+  try {
+    return JSON.parse(localStorage.getItem(TOKEN_KEY) || 'null') as StoredToken | null
+  } catch {
+    return null
+  }
 }
 
 export function getValidToken(): string | null {
-  try {
-    const t = JSON.parse(localStorage.getItem(TOKEN_KEY) || 'null') as StoredToken | null
-    if (t && t.expiresAt - 60_000 > Date.now()) return t.token
-  } catch {
-    /* noop */
-  }
+  const t = readToken()
+  if (t && t.expiresAt - 60_000 > Date.now()) return t.token
   return null
+}
+
+/**
+ * 지금까지 허용된 권한(공백 구분).
+ * 토큰이 만료돼 지워져도 기억해 두었다가, 다시 연결할 때 같은 권한만 조용히 요청합니다.
+ * 2단계 때 받은 토큰(권한 기록 없음)은 드라이브 권한만 있는 것으로 봅니다.
+ */
+export function grantedScopes(): string {
+  const fromToken = readToken()?.scope
+  if (fromToken) return fromToken
+  const saved = localStorage.getItem(GRANTED_KEY)
+  if (saved) return saved
+  return wasConnected() ? SCOPE_DRIVE : ''
+}
+
+export function hasScope(scope: string): boolean {
+  return grantedScopes().split(' ').includes(scope)
 }
 
 export function clearToken() {
@@ -90,8 +117,12 @@ export function wasConnected(): boolean {
 let tokenClient: TokenClient | null = null
 let pending: { resolve: (t: string) => void; reject: (e: Error) => void } | null = null
 
-/** 반드시 사용자 탭(클릭) 안에서 호출하세요. 팝업이 열립니다. */
-export async function requestToken(): Promise<string> {
+/**
+ * 반드시 사용자 탭(클릭) 안에서 호출하세요. 팝업이 열립니다.
+ * - 처음 로그인하거나 all=true(캘린더 권한 허용)면 권한 3개 모두를 동의 화면으로 요청
+ * - 그 외(토큰 만료 후 다시 연결)는 이미 허용된 권한만 조용히 요청 → 동의 화면이 반복해서 뜨지 않음
+ */
+export async function requestToken(opts: { all?: boolean } = {}): Promise<string> {
   if (!CLIENT_ID) throw new Error('VITE_GOOGLE_CLIENT_ID 가 설정되지 않았어요')
   await loadGis()
   if (!tokenClient)
@@ -102,7 +133,11 @@ export async function requestToken(): Promise<string> {
         const p = pending
         pending = null
         if (r.error || !r.access_token) return p?.reject(new AuthError(r.error_description || r.error || '로그인 실패'))
-        localStorage.setItem(TOKEN_KEY, JSON.stringify({ token: r.access_token, expiresAt: Date.now() + r.expires_in * 1000 }))
+        localStorage.setItem(
+          TOKEN_KEY,
+          JSON.stringify({ token: r.access_token, expiresAt: Date.now() + r.expires_in * 1000, scope: r.scope }),
+        )
+        localStorage.setItem(GRANTED_KEY, r.scope)
         localStorage.setItem(CONNECTED_KEY, '1')
         p?.resolve(r.access_token)
       },
@@ -114,8 +149,13 @@ export async function requestToken(): Promise<string> {
     })
   return new Promise((resolve, reject) => {
     pending = { resolve, reject }
-    // 이미 동의한 적이 있으면 prompt '' → 팝업이 잠깐 떴다가 바로 닫힘
-    tokenClient!.requestAccessToken({ prompt: wasConnected() ? '' : 'consent' })
+    if (opts.all || !wasConnected()) {
+      tokenClient!.requestAccessToken({ prompt: 'consent', scope: SCOPES.join(' ') })
+    } else {
+      const granted = SCOPES.filter(hasScope)
+      if (!granted.includes(SCOPE_DRIVE)) granted.unshift(SCOPE_DRIVE)
+      tokenClient!.requestAccessToken({ prompt: '', scope: granted.join(' ') })
+    }
   })
 }
 
@@ -124,6 +164,7 @@ export function signOut() {
   if (t && window.google?.accounts?.oauth2) window.google.accounts.oauth2.revoke(t)
   clearToken()
   localStorage.removeItem(CONNECTED_KEY)
+  localStorage.removeItem(GRANTED_KEY)
   localStorage.removeItem(FILE_ID_KEY)
 }
 

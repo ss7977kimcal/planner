@@ -11,6 +11,9 @@
   --color-due-today: #2563eb;
   --color-overdue: #ea580c;
   --color-plan: #e8eefb;
+  /* 구글 캘린더(읽기 전용) 일정 */
+  --color-gcal: #8e8e8a;
+  --color-gcal-bg: #efefec;
   --radius-card: 16px;
 }
 

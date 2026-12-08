@@ -72,9 +72,10 @@ export function DueBadge({ due, done, today }: { due: DateKey; done: boolean; to
   )
 }
 
-export function Dot({ kind }: { kind: 'due' | 'plan' | 'todo' | 'done' }) {
+export function Dot({ kind }: { kind: 'due' | 'plan' | 'gcal' | 'todo' | 'done' }) {
   if (kind === 'due') return <span className="h-[7px] w-[7px] shrink-0 rounded-full bg-overdue" />
   if (kind === 'plan') return <span className="h-[7px] w-[7px] shrink-0 rounded-full bg-due-today" />
+  if (kind === 'gcal') return <span className="h-[7px] w-[7px] shrink-0 rounded-full bg-gcal" />
   if (kind === 'done')
     return <span className="h-[9px] w-[9px] shrink-0 rounded-full border-[1.5px] border-faint bg-faint" />
   return <span className="h-[9px] w-[9px] shrink-0 rounded-full border-[1.5px] border-ink" />

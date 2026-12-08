@@ -14,6 +14,7 @@ export function normalize(input: Partial<PlannerData>): PlannerData {
     todos: [...d.todos].sort((a, b) => a.createdAt - b.createdAt || (a.id < b.id ? -1 : 1)),
     schedule: sortObj(Object.fromEntries(Object.entries(d.schedule).map(([k, v]) => [k, sortObj(v)]))),
     memos: sortObj(d.memos),
+    gcalDone: sortObj(d.gcalDone),
     deleted: sortObj(d.deleted),
     stamps: sortObj(d.stamps),
   }
@@ -45,7 +46,7 @@ export function merge(a: PlannerData, b: PlannerData): PlannerData {
   for (const src of [a.stamps, b.stamps])
     for (const [k, ts] of Object.entries(src)) stamps[k] = Math.max(stamps[k] ?? 0, ts)
 
-  const pick = <T>(kind: 'memo' | 'plan', getA: Record<string, T>, getB: Record<string, T>) => {
+  const pick = <T>(kind: 'memo' | 'plan' | 'gcal', getA: Record<string, T>, getB: Record<string, T>) => {
     const out: Record<string, T> = {}
     const dates = new Set([...Object.keys(getA), ...Object.keys(getB)])
     for (const k of [...Object.keys(a.stamps), ...Object.keys(b.stamps)])
@@ -68,7 +69,10 @@ export function merge(a: PlannerData, b: PlannerData): PlannerData {
     stamps,
     memos: pick('memo', a.memos, b.memos),
     schedule: pick('plan', a.schedule, b.schedule),
+    gcalDone: pick('gcal', a.gcalDone, b.gcalDone),
     lastRollover: [a.lastRollover, b.lastRollover].filter(Boolean).sort().pop() ?? null,
+    // 두 기기가 동시에 캘린더를 만든 드문 경우에도 양쪽이 같은 값으로 수렴하도록 정렬해서 하나 고름
+    calendarId: [a.calendarId, b.calendarId].filter(Boolean).sort()[0] ?? null,
     updatedAt: Math.max(a.updatedAt, b.updatedAt),
   })
 }

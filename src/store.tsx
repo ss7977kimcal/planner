@@ -48,6 +48,8 @@ interface Store {
   deleteTodo: (id: string) => void
   setSchedule: (date: DateKey, hour: number, text: string) => void
   setMemo: (date: DateKey, text: string) => void
+  /** 구글 캘린더 일정 완료 표시 토글(앱 데이터에만 저장) */
+  toggleGcalDone: (key: string) => void
   /** 동기화 등 외부에서 데이터 전체를 바꿀 때 */
   replace: (fn: (d: PlannerData) => PlannerData) => void
 }
@@ -131,6 +133,13 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
           if (text) memos[date] = text
           else delete memos[date]
           return { ...d, memos, stamps: { ...d.stamps, [`memo:${date}`]: Date.now() } }
+        }),
+      toggleGcalDone: (key) =>
+        mutate((d) => {
+          const gcalDone = { ...d.gcalDone }
+          if (gcalDone[key]) delete gcalDone[key]
+          else gcalDone[key] = true
+          return { ...d, gcalDone, stamps: { ...d.stamps, [`gcal:${key}`]: Date.now() } }
         }),
     }),
     [data, today, mutate, replace],

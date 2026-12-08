@@ -8,6 +8,9 @@ import {
   createData,
   downloadData,
   getValidToken,
+  SCOPE_DRIVE,
+  grantedScopes,
+  hasScope,
   loadGis,
   requestToken,
   signOut as gSignOut,
@@ -29,11 +32,18 @@ interface Sync {
   status: SyncStatus
   error: string | null
   connect: () => Promise<void>
+  /** 캘린더 권한까지 모두 요청(동의 화면) */
+  grantAll: () => Promise<void>
+  /** 지금 허용된 권한(공백 구분). 바뀌면 캘린더 기능이 다시 판단 */
+  scopes: string
   syncNow: () => void
   signOut: () => void
 }
 
 const SyncCtx = createContext<Sync | null>(null)
+
+/** 드라이브 저장에 필요한 것: 유효한 토큰 + 드라이브 권한 (캘린더 권한은 상관없음) */
+export const tokenReady = () => !!getValidToken() && hasScope(SCOPE_DRIVE)
 
 const SYNCED_KEY = 'planner-last-synced'
 const DEBOUNCE_MS = 2000
@@ -44,9 +54,10 @@ export function SyncProvider({ children }: { children: ReactNode }) {
   const dataRef = useRef(data)
   dataRef.current = data
 
-  const initial: SyncStatus = !CLIENT_ID ? 'local' : getValidToken() ? 'saving' : wasConnected() ? 'reconnect' : 'signedOut'
+  const initial: SyncStatus = !CLIENT_ID ? 'local' : tokenReady() ? 'saving' : wasConnected() ? 'reconnect' : 'signedOut'
   const [status, setStatus] = useState<SyncStatus>(initial)
   const [error, setError] = useState<string | null>(null)
+  const [scopes, setScopes] = useState(grantedScopes)
   const lastSynced = useRef<string>(localStorage.getItem(SYNCED_KEY) ?? '')
   const running = useRef(false)
   const again = useRef(false)
@@ -67,7 +78,7 @@ export function SyncProvider({ children }: { children: ReactNode }) {
       again.current = true
       return
     }
-    if (!getValidToken()) {
+    if (!tokenReady()) {
       setStatus(wasConnected() ? 'reconnect' : 'signedOut')
       return
     }
@@ -112,7 +123,7 @@ export function SyncProvider({ children }: { children: ReactNode }) {
     if (!CLIENT_ID) return
     const json = JSON.stringify(data)
     if (json === lastSynced.current) return
-    if (!getValidToken()) {
+    if (!tokenReady()) {
       setStatus(wasConnected() ? 'reconnect' : 'signedOut')
       return
     }
@@ -147,26 +158,45 @@ export function SyncProvider({ children }: { children: ReactNode }) {
     }
   }, [run])
 
-  const connect = useCallback(async () => {
-    try {
-      await requestToken()
-      await run()
-    } catch (e) {
-      if (e instanceof NetworkError) setStatus('offline')
-      else {
-        setStatus(wasConnected() ? 'reconnect' : 'signedOut')
-        setError(e instanceof Error ? e.message : String(e))
+  const login = useCallback(
+    async (all: boolean) => {
+      try {
+        await requestToken({ all })
+        setScopes(grantedScopes())
+        if (!hasScope(SCOPE_DRIVE)) {
+          setStatus('reconnect')
+          setError('드라이브 저장 권한은 꼭 필요해요. 다시 연결을 누르고 체크해 주세요.')
+          return
+        }
+        await run()
+      } catch (e) {
+        if (e instanceof NetworkError) setStatus('offline')
+        else if (all && tokenReady()) {
+          // 캘린더 권한 창을 닫은 경우: 드라이브 저장은 그대로 유지
+          setError(null)
+        } else {
+          setStatus(wasConnected() ? 'reconnect' : 'signedOut')
+          setError(e instanceof Error ? e.message : String(e))
+        }
       }
-    }
-  }, [run])
+    },
+    [run],
+  )
+  const connect = useCallback(() => login(false), [login])
+  const grantAll = useCallback(() => login(true), [login])
 
   const signOut = useCallback(() => {
     gSignOut()
     markSynced('')
+    setScopes('')
     setStatus('signedOut')
   }, [])
 
-  return <SyncCtx.Provider value={{ status, error, connect, syncNow: run, signOut }}>{children}</SyncCtx.Provider>
+  return (
+    <SyncCtx.Provider value={{ status, error, connect, grantAll, scopes, syncNow: run, signOut }}>
+      {children}
+    </SyncCtx.Provider>
+  )
 }
 
 export function useSync(): Sync {

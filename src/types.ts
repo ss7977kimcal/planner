@@ -10,6 +10,8 @@ export interface Todo {
   due: DateKey | null
   createdAt: number
   updatedAt: number
+  /** "플래너 할 일" 캘린더에 만들어진 일정 ID */
+  calendarEventId?: string | null
 }
 
 export interface PlannerData {
@@ -25,6 +27,13 @@ export interface PlannerData {
   stamps: Record<string, number>
   /** 마지막으로 이월 처리를 한 날짜 */
   lastRollover: DateKey | null
+  /** 앱이 만든 "플래너 할 일" 캘린더 ID */
+  calendarId: string | null
+  /**
+   * 구글 캘린더 일정의 앱 내 완료 표시(캘린더는 건드리지 않음): { '2026-12-08|일정ID': true }
+   * 병합용 수정 시각은 stamps['gcal:<키>']
+   */
+  gcalDone: Record<string, true>
   updatedAt: number
 }
 
@@ -39,6 +48,8 @@ export function emptyData(): PlannerData {
     deleted: {},
     stamps: {},
     lastRollover: null,
+    calendarId: null,
+    gcalDone: {},
     updatedAt: 0,
   }
 }

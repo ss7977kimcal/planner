@@ -1,6 +1,7 @@
 import { useState } from 'react'
-import { Cloud, CloudCheck, CloudOff, HardDrive, LoaderCircle, LogIn, RefreshCw, TriangleAlert } from 'lucide-react'
+import { CalendarPlus, Cloud, CloudCheck, CloudOff, HardDrive, LoaderCircle, LogIn, RefreshCw, TriangleAlert } from 'lucide-react'
 import { useSync, type SyncStatus } from '../sync'
+import { useCalendar } from '../calendar'
 
 const META: Record<SyncStatus, { label: string; icon: typeof Cloud; tone: string }> = {
   local: { label: '이 기기에 저장', icon: HardDrive, tone: 'text-sub' },
@@ -14,9 +15,14 @@ const META: Record<SyncStatus, { label: string; icon: typeof Cloud; tone: string
 
 /** 화면 왼쪽 아래 작은 저장 상태 표시 */
 export function SyncBadge() {
-  const { status, error, connect, syncNow, signOut } = useSync()
+  const { status, error, connect, grantAll, syncNow, signOut } = useSync()
+  const { error: calError, canRead, canWrite } = useCalendar()
   const [menu, setMenu] = useState(false)
-  const m = META[status]
+  // 캘린더 권한 중 하나라도 없으면: 드라이브 저장은 정상, 캘린더 기능만 꺼진 상태
+  const calOff = !canRead || !canWrite
+  let m = META[status]
+  if (status === 'saved' && calError) m = { label: '캘린더 오류', icon: TriangleAlert, tone: 'text-overdue' }
+  else if (status === 'saved' && calOff) m = { ...m, label: '저장됨 · 캘린더 꺼짐' }
   const Icon = m.icon
 
   const onTap = () => {
@@ -30,7 +36,18 @@ export function SyncBadge() {
       {menu && (
         <>
           <div className="fixed inset-0" onClick={() => setMenu(false)} />
-          <div className="absolute bottom-12 left-0 w-40 overflow-hidden rounded-xl bg-white text-[14px] shadow-[0_6px_24px_rgba(0,0,0,0.14)]">
+          <div className="absolute bottom-12 left-0 w-48 overflow-hidden rounded-xl bg-white text-[14px] shadow-[0_6px_24px_rgba(0,0,0,0.14)]">
+            {calOff && (
+              <button
+                className="flex h-11 w-full items-center gap-2 border-b border-line px-3 font-medium text-due-today"
+                onClick={() => {
+                  setMenu(false)
+                  grantAll()
+                }}
+              >
+                <CalendarPlus size={16} /> 캘린더 권한 허용
+              </button>
+            )}
             <button
               className="flex h-11 w-full items-center gap-2 px-3"
               onClick={() => {
@@ -55,7 +72,7 @@ export function SyncBadge() {
       <button
         type="button"
         onClick={onTap}
-        title={error ?? undefined}
+        title={error ?? calError ?? undefined}
         aria-label={`저장 상태: ${m.label}`}
         className="flex h-11 items-center"
       >

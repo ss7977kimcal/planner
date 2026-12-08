@@ -24,9 +24,15 @@
 ## 진행 상황
 - 1단계(화면), 2단계(구글 드라이브 저장) 완료 — 커밋 `d1fef2d`
 - 날짜 선택 달력: TodoSheet의 "날짜 선택" 칩 → `src/components/MiniCalendar.tsx`가 펼쳐짐(월요일 시작)
-- **3단계 초안 코드는 `wip/stage3-calendar` 브랜치에 보관(커밋 `27d9bfe`, 미검증)** — Antigravity가 미리 작성한 것.
-  `src/calendar.tsx`(CalendarProvider), `src/lib/calendar.ts`(API), 각 View·sync·google.ts 수정 포함.
-  3단계 시작 시 이 브랜치를 master에 합치거나 참고해서 진행. 주의: 이 코드는 캘린더 권한이 없으면 드라이브 동기화도 멈추게 함(`tokenReady`)
+- 3단계(구글 캘린더) 완료(2026-12-08), 폰·구글 캘린더 양쪽에서 사용자 확인됨. `wip/stage3-calendar` 초안을 합쳐서 완성(이 브랜치는 이제 불필요)
+  - `src/calendar.tsx`(CalendarProvider: 쓰기·읽기), `src/lib/calendar.ts`(Calendar API)
+  - **권한 분리 원칙**: 드라이브 저장은 `drive.appdata`만 있으면 동작(`sync.tsx`의 `tokenReady`).
+    `calendar.app.created` 없으면 쓰기만, `calendar.events.readonly` 없으면 읽기만 꺼짐(`canWrite`/`canRead`)
+  - 허용된 권한은 `localStorage`의 `planner-google-granted`에 기억. 토큰 만료 후 재연결은 허용된 권한만 조용히 요청(`prompt: ''`),
+    저장 배지 메뉴의 "캘린더 권한 허용"만 권한 3개를 동의 화면으로 요청(`requestToken({ all: true })`)
+  - 일간 할 일 목록 맨 위에 그날의 기본 캘린더 일정 표시(회색, 종일→시간순). 체크하면 `data.gcalDone['날짜|일정ID']`에만 저장
+    (구글 캘린더는 안 건드림, 병합은 `stamps['gcal:<키>']`). 수정·삭제·기한 불가. 일간 "할 일 n/m 완료"와 주간 "이번 주 할 일 n/m 완료" 개수에 **포함**(`gcalCounts`)
+  - 이벤트 날짜는 할 일의 **기한(due)** 기준. 이월(rollover)은 `date`만 바꾸므로 일정은 기한 날짜에 그대로 있음
 
 ## 3단계 계획: 구글 캘린더
 - 권한 범위: `drive.appdata`, `calendar.app.created`, `calendar.events.readonly`

@@ -1,0 +1,179 @@
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { usePlanner } from './store'
+import { useSync } from './sync'
+import { AuthError, NetworkError, SCOPE_CAL_APP, SCOPE_CAL_READ, getValidToken } from './lib/google'
+import { ensurePlannerCalendar, fetchPrimaryEvents, reconcileTodos, type GEventMap } from './lib/calendar'
+import type { DateKey } from './lib/date'
+
+interface CalendarCtx {
+  /** 기본 캘린더 일정(날짜별). 불러온 적 없는 날짜는 키가 없음 */
+  events: GEventMap
+  /** 지금 보고 있는 기간 [start, endExclusive) */
+  setRange: (start: DateKey, endExclusive: DateKey) => void
+  /** 마지막 캘린더 오류(있으면) */
+  error: string | null
+  /** "플래너 할 일" 캘린더에 쓰기 권한이 있는지 */
+  canWrite: boolean
+  /** 기본 캘린더 읽기 권한이 있는지 */
+  canRead: boolean
+}
+
+const Ctx = createContext<CalendarCtx | null>(null)
+
+const REFRESH_MS = 2 * 60 * 1000
+const WRITE_DEBOUNCE_MS = 2500
+/** 바뀐 게 없어도 이 간격으로 한 번씩 캘린더를 점검(다른 기기에서 생긴 중복 정리 등) */
+const RECHECK_MS = 10 * 60 * 1000
+
+export function CalendarProvider({ children }: { children: ReactNode }) {
+  const { data, replace } = usePlanner()
+  const { status, scopes } = useSync()
+  // 캘린더 권한은 각각 따로 판단: 없으면 그 기능만 꺼지고 드라이브 저장은 그대로
+  const canWrite = scopes.split(' ').includes(SCOPE_CAL_APP)
+  const canRead = scopes.split(' ').includes(SCOPE_CAL_READ)
+  const dataRef = useRef(data)
+  dataRef.current = data
+  const [error, setError] = useState<string | null>(null)
+
+  // 드라이브 동기화가 이번 세션에 한 번이라도 끝나야 캘린더 쓰기 시작
+  // (다른 기기의 최신 할 일을 받기 전에 이벤트를 지우는 일을 막기 위해)
+  const [driveReady, setDriveReady] = useState(false)
+  useEffect(() => {
+    if (status === 'saved') setDriveReady(true)
+  }, [status])
+
+  // ---------------------------------------------------------------- 쓰기: 할 일 → "플래너 할 일"
+  const writing = useRef(false)
+  const writeAgain = useRef(false)
+  const lastWritten = useRef<{ sig: string; at: number }>({ sig: '', at: 0 })
+
+  const signature = useMemo(
+    () =>
+      JSON.stringify([
+        data.calendarId,
+        data.todos.filter((t) => t.due).map((t) => [t.id, t.title, t.done, t.due]),
+      ]),
+    [data.calendarId, data.todos],
+  )
+
+  const write = useCallback(async () => {
+    if (!canWrite || !getValidToken() || !navigator.onLine) return
+    if (writing.current) {
+      writeAgain.current = true
+      return
+    }
+    writing.current = true
+    try {
+      const snap = dataRef.current
+      const calendarId = await ensurePlannerCalendar(snap.calendarId)
+      if (calendarId !== snap.calendarId) replace((d) => ({ ...d, calendarId }))
+      const ids = await reconcileTodos(calendarId, snap.todos, snap.deleted)
+      // 이벤트 ID 기록(내용은 그대로라 updatedAt 은 올리지 않음)
+      replace((d) => {
+        let changed = false
+        const todos = d.todos.map((t) => {
+          const id = ids[t.id] ?? null
+          const cur = t.calendarEventId ?? null
+          if (t.due && id && id !== cur) {
+            changed = true
+            return { ...t, calendarEventId: id }
+          }
+          if (!t.due && cur) {
+            changed = true
+            return { ...t, calendarEventId: null }
+          }
+          return t
+        })
+        return changed ? { ...d, todos } : d
+      })
+      lastWritten.current = { sig: signature, at: Date.now() }
+      setError(null)
+    } catch (e) {
+      if (!(e instanceof AuthError || e instanceof NetworkError)) {
+        console.error(e)
+        setError(e instanceof Error ? e.message : String(e))
+      }
+    } finally {
+      writing.current = false
+      if (writeAgain.current) {
+        writeAgain.current = false
+        window.setTimeout(write, 300)
+      }
+    }
+    // signature 는 기록용으로만 사용
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [replace, signature, canWrite])
+
+  useEffect(() => {
+    if (!canWrite || !driveReady || status !== 'saved') return
+    const stale = Date.now() - lastWritten.current.at > RECHECK_MS
+    if (signature === lastWritten.current.sig && !stale) return
+    const t = window.setTimeout(write, WRITE_DEBOUNCE_MS)
+    return () => window.clearTimeout(t)
+  }, [canWrite, driveReady, status, signature, write])
+
+  // ---------------------------------------------------------------- 읽기: 기본 캘린더
+  const [events, setEvents] = useState<GEventMap>({})
+  const [range, setRangeState] = useState<[DateKey, DateKey] | null>(null)
+  const rangeRef = useRef(range)
+  rangeRef.current = range
+
+  const setRange = useCallback((start: DateKey, end: DateKey) => {
+    setRangeState((r) => (r && r[0] === start && r[1] === end ? r : [start, end]))
+  }, [])
+
+  const read = useCallback(async () => {
+    const r = rangeRef.current
+    if (!r || !canRead || !getValidToken() || !navigator.onLine) return
+    try {
+      const map = await fetchPrimaryEvents(r[0], r[1])
+      setEvents((prev) => ({ ...prev, ...map }))
+    } catch (e) {
+      if (!(e instanceof AuthError || e instanceof NetworkError)) {
+        console.error(e)
+        setError(e instanceof Error ? e.message : String(e))
+      }
+    }
+  }, [canRead])
+
+  // 보고 있는 기간이 바뀌거나 로그인 상태가 정상이 되면 불러오기
+  const connected = status === 'saved' || status === 'saving'
+  useEffect(() => {
+    if (connected) read()
+  }, [range, connected, read])
+
+  // 2분마다, 앱으로 돌아올 때 다시 불러오기
+  useEffect(() => {
+    const tick = () => {
+      if (document.visibilityState === 'visible') read()
+    }
+    const id = window.setInterval(tick, REFRESH_MS)
+    document.addEventListener('visibilitychange', tick)
+    return () => {
+      window.clearInterval(id)
+      document.removeEventListener('visibilitychange', tick)
+    }
+  }, [read])
+
+  // 연결이 끊기거나(로그아웃) 읽기 권한이 없으면 표시하던 일정 지우기
+  useEffect(() => {
+    if (status === 'signedOut' || status === 'local' || !canRead) setEvents({})
+  }, [status, canRead])
+
+  // 권한이 빠지면 이전 오류도 지우기
+  useEffect(() => {
+    if (!canRead && !canWrite) setError(null)
+  }, [canRead, canWrite])
+
+  const value = useMemo(
+    () => ({ events, setRange, error, canWrite, canRead }),
+    [events, setRange, error, canWrite, canRead],
+  )
+  return <Ctx.Provider value={value}>{children}</Ctx.Provider>
+}
+
+export function useCalendar(): CalendarCtx {
+  const c = useContext(Ctx)
+  if (!c) throw new Error('CalendarProvider 가 필요합니다')
+  return c
+}

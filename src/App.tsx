@@ -1,7 +1,8 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { ChevronLeft, ChevronRight, Plus } from 'lucide-react'
-import { addDays, addMonths, formatMonth, formatWeekRange, type DateKey } from './lib/date'
+import { addDays, addMonths, formatMonth, formatWeekRange, monthGrid, weekDays, type DateKey } from './lib/date'
 import { usePlanner } from './store'
+import { useCalendar } from './calendar'
 import type { Todo } from './types'
 import { DayView } from './components/DayView'
 import { WeekView } from './components/WeekView'
@@ -21,6 +22,19 @@ export default function App() {
   const [view, setView] = useState<View>('day')
   const [cursor, setCursor] = useState<DateKey>(today)
   const [sheet, setSheet] = useState<{ open: boolean; todo: Todo | null }>({ open: false, todo: null })
+  const { setRange } = useCalendar()
+
+  // 보고 있는 기간의 구글 캘린더 일정만 불러오기
+  useEffect(() => {
+    if (view === 'day') setRange(cursor, addDays(cursor, 1))
+    else if (view === 'week') {
+      const w = weekDays(cursor)
+      setRange(w[0], addDays(w[6], 1))
+    } else {
+      const g = monthGrid(cursor)
+      setRange(g[0], addDays(g[g.length - 1], 1))
+    }
+  }, [view, cursor, setRange])
 
   const move = (dir: -1 | 1) => {
     if (view === 'day') setCursor((c) => addDays(c, dir))

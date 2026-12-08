@@ -1,26 +1,38 @@
 import { ChevronRight } from 'lucide-react'
 import { WEEKDAYS_KO, formatShort, weekDays, weekdayIndex, type DateKey } from '../lib/date'
 import { dueOn, scheduleOn, todosOn, usePlanner } from '../store'
+import { useCalendar } from '../calendar'
+import { gcalCounts, type GEvent } from '../lib/calendar'
 import type { PlannerData } from '../types'
 import { Dot } from './ui'
 
 export interface DayItem {
-  kind: 'due' | 'plan' | 'todo' | 'done'
+  kind: 'due' | 'plan' | 'gcal' | 'todo' | 'done'
   text: string
   key: string
 }
 
-/** 하루치 표시 항목: 마감 → 시간 일정 → 할 일 순 */
-export function dayItems(data: PlannerData, date: DateKey): DayItem[] {
+/** 하루치 표시 항목: 마감 → 일정(앱 계획 + 구글 캘린더, 시간순) → 할 일 순 */
+export function dayItems(data: PlannerData, date: DateKey, gevents: GEvent[] = []): DayItem[] {
   const dues = dueOn(data, date)
   const dueIds = new Set(dues.map((t) => t.id))
-  return [
-    ...dues.map((t) => ({ kind: t.done ? ('done' as const) : ('due' as const), text: `마감 · ${t.title}`, key: `d${t.id}` })),
+  const timed: (DayItem & { sort: string })[] = [
     ...scheduleOn(data, date).map((p) => ({
       kind: 'plan' as const,
       text: `${String(p.hour).padStart(2, '0')}:00 ${p.text}`,
       key: `p${p.hour}`,
+      sort: `${String(p.hour).padStart(2, '0')}:00`,
     })),
+    ...gevents.map((g) => ({
+      kind: 'gcal' as const,
+      text: g.allDay ? `종일 · ${g.title}` : `${g.time} ${g.title}`,
+      key: `g${g.id}`,
+      sort: g.allDay ? '' : (g.time ?? ''),
+    })),
+  ].sort((a, b) => a.sort.localeCompare(b.sort))
+  return [
+    ...dues.map((t) => ({ kind: t.done ? ('done' as const) : ('due' as const), text: `마감 · ${t.title}`, key: `d${t.id}` })),
+    ...timed.map(({ kind, text, key }) => ({ kind, text, key })),
     ...todosOn(data, date)
       .filter((t) => !dueIds.has(t.id))
       .sort((a, b) => Number(a.done) - Number(b.done))
@@ -34,16 +46,24 @@ export function ItemRow({ item }: { item: DayItem }) {
       <span className="flex w-[9px] justify-center">
         <Dot kind={item.kind} />
       </span>
-      <span className={`truncate ${item.kind === 'done' ? 'text-faint line-through' : ''}`}>{item.text}</span>
+      <span
+        className={`truncate ${item.kind === 'done' ? 'text-faint line-through' : item.kind === 'gcal' ? 'text-sub' : ''}`}
+      >
+        {item.text}
+      </span>
     </li>
   )
 }
 
 export function WeekView({ date, onOpenDay }: { date: DateKey; onOpenDay: (d: DateKey) => void }) {
   const { data, today } = usePlanner()
+  const { events } = useCalendar()
   const days = weekDays(date)
   const weekTodos = data.todos.filter((t) => t.date >= days[0] && t.date <= days[6])
-  const doneCount = weekTodos.filter((t) => t.done).length
+  // 완료 개수: 이번 주 할 일 + 이번 주 구글 캘린더 일정
+  const weekGcal = days.map((d) => gcalCounts(d, events[d], data.gcalDone))
+  const totalCount = weekTodos.length + weekGcal.reduce((n, c) => n + c.total, 0)
+  const doneCount = weekTodos.filter((t) => t.done).length + weekGcal.reduce((n, c) => n + c.done, 0)
   const dueCount = data.todos.filter((t) => t.due && t.due >= days[0] && t.due <= days[6]).length
   const isThisWeek = today >= days[0] && today <= days[6]
 
@@ -51,7 +71,7 @@ export function WeekView({ date, onOpenDay }: { date: DateKey; onOpenDay: (d: Da
     <div className="space-y-2.5">
       <div className="flex items-center justify-between rounded-[16px] bg-white px-4 py-3 text-[14px] tnum">
         <span>
-          {isThisWeek ? '이번 주' : '이 주'} 할 일 <b className="font-semibold">{doneCount}</b>/{weekTodos.length} 완료
+          {isThisWeek ? '이번 주' : '이 주'} 할 일 <b className="font-semibold">{doneCount}</b>/{totalCount} 완료
         </span>
         <span className="flex items-center gap-1.5 text-sub">
           <Dot kind="due" />
@@ -60,7 +80,7 @@ export function WeekView({ date, onOpenDay }: { date: DateKey; onOpenDay: (d: Da
       </div>
 
       {days.map((d) => {
-        const items = dayItems(data, d)
+        const items = dayItems(data, d, events[d])
         const wd = weekdayIndex(d)
         const isToday = d === today
         return (

@@ -1,22 +1,28 @@
 import { useEffect, useRef, useState } from 'react'
-import { Clock, ListChecks, NotebookPen, Plus } from 'lucide-react'
+import { CalendarDays, Clock, ListChecks, NotebookPen, Plus } from 'lucide-react'
 import { formatLong, type DateKey } from '../lib/date'
 import { todosOn, usePlanner } from '../store'
+import { useCalendar } from '../calendar'
+import { gcalCounts, gcalDoneKey, type GEvent } from '../lib/calendar'
 import { HOURS, type Todo } from '../types'
 import { Card, Checkbox, DueBadge, Empty } from './ui'
 import { EnglishCard } from './EnglishCard'
 
 export function DayView({ date, onEditTodo }: { date: DateKey; onEditTodo: (t: Todo) => void }) {
   const { data, today } = usePlanner()
+  const { events } = useCalendar()
   const todos = todosOn(data, date)
-  const done = todos.filter((t) => t.done).length
+  // 완료 개수: 할 일 + 그날의 구글 캘린더 일정
+  const g = gcalCounts(date, events[date], data.gcalDone)
+  const done = todos.filter((t) => t.done).length + g.done
+  const total = todos.length + g.total
 
   return (
     <div className="space-y-3">
       <div className="px-1 pt-1 pb-1">
         <h1 className="text-[24px] font-bold tracking-tight">{formatLong(date)}</h1>
         <p className="mt-0.5 text-[14px] text-sub tnum">
-          할 일 <b className="font-semibold text-ink">{done}</b>/{todos.length} 완료
+          할 일 <b className="font-semibold text-ink">{done}</b>/{total} 완료
           {date === today && <span className="ml-2 rounded-full bg-ink px-2 py-0.5 text-[11px] font-semibold text-white">오늘</span>}
         </p>
       </div>
@@ -39,13 +45,41 @@ function TodoCard({
   today: DateKey
   onEdit: (t: Todo) => void
 }) {
-  const { addTodo, toggleTodo } = usePlanner()
+  const { data, addTodo, toggleTodo, toggleGcalDone } = usePlanner()
+  const { events } = useCalendar()
+  // 그날의 구글 캘린더 일정(이미 종일 먼저 → 시간순으로 정렬돼 있음)
+  const gevents = events[date] ?? []
   const [text, setText] = useState('')
   const sorted = [...todos].sort((a, b) => Number(a.done) - Number(b.done) || a.createdAt - b.createdAt)
 
   return (
     <Card icon={<ListChecks size={17} />} title="할 일">
-      {sorted.length === 0 ? (
+      {gevents.length > 0 && (
+        <ul className="space-y-1.5 border-b border-line px-2 py-2">
+          {gevents.map((e) => {
+            const key = gcalDoneKey(date, e)
+            const checked = !!data.gcalDone[key]
+            return (
+              <li
+                key={e.id}
+                className="flex items-center rounded-lg bg-gcal-bg pr-3"
+                title="구글 캘린더 일정 (완료 표시는 앱에만 저장돼요)"
+              >
+                <Checkbox checked={checked} onChange={() => toggleGcalDone(key)} label={`${e.title} 완료`} />
+                <div className="flex min-h-11 min-w-0 flex-1 items-center gap-2 py-1.5 text-[14.5px] text-sub">
+                  <span className="w-[38px] shrink-0 text-[12px] font-medium tnum">{e.time ?? '종일'}</span>
+                  <CalendarDays size={14} className="shrink-0 text-gcal" />
+                  <span className={`min-w-0 truncate ${checked ? 'text-faint line-through' : ''}`}>
+                    {e.title}
+                    {e.continued && <span className="text-faint"> (계속)</span>}
+                  </span>
+                </div>
+              </li>
+            )
+          })}
+        </ul>
+      )}
+      {sorted.length === 0 && gevents.length > 0 ? null : sorted.length === 0 ? (
         <Empty>
           아직 할 일이 없어요.
           <br />
@@ -96,8 +130,29 @@ function TodoCard({
   )
 }
 
+function GcalChip({ e }: { e: GEvent }) {
+  return (
+    <div
+      className="flex min-h-8 w-full items-center gap-2 rounded-lg bg-gcal-bg px-3 py-1.5 text-[13.5px] text-sub"
+      title="구글 캘린더 일정 (앱에서는 수정할 수 없어요)"
+    >
+      <CalendarDays size={14} className="shrink-0 text-gcal" />
+      {e.time && <span className="shrink-0 text-[12px] font-medium tnum">{e.time}</span>}
+      <span className="min-w-0 truncate">
+        {e.title}
+        {e.continued && <span className="text-faint"> (계속)</span>}
+      </span>
+    </div>
+  )
+}
+
 function TimelineCard({ date }: { date: DateKey }) {
   const { data, setSchedule } = usePlanner()
+  const { events } = useCalendar()
+  const gevents = events[date] ?? []
+  const allDay = gevents.filter((e) => e.allDay)
+  const byHour = (h: number) =>
+    gevents.filter((e) => !e.allDay && e.hour !== null && Math.min(Math.max(e.hour, 6), 23) === h)
   const plans = data.schedule[date] ?? {}
   const [editing, setEditing] = useState<number | null>(null)
   const filled = Object.keys(plans).length
@@ -108,7 +163,15 @@ function TimelineCard({ date }: { date: DateKey }) {
       title="시간대별 계획"
       right={<span className="text-[12px] text-sub tnum">{filled > 0 ? `${filled}개` : ''}</span>}
     >
-      {filled === 0 && editing === null && (
+      {allDay.length > 0 && (
+        <div className="space-y-1.5 border-b border-line px-3 py-2.5">
+          <p className="pl-1 text-[11.5px] font-medium text-faint">종일</p>
+          {allDay.map((e) => (
+            <GcalChip key={e.id} e={e} />
+          ))}
+        </div>
+      )}
+      {filled === 0 && editing === null && gevents.length === 0 && (
         <p className="border-b border-line px-4 py-2.5 text-[12.5px] text-faint">시간 칸을 탭하면 바로 입력할 수 있어요.</p>
       )}
       <ul>
@@ -117,7 +180,10 @@ function TimelineCard({ date }: { date: DateKey }) {
             <span className="w-[60px] shrink-0 pt-3 pl-4 text-[12px] font-medium text-faint tnum">
               {String(h).padStart(2, '0')}:00
             </span>
-            <div className="flex flex-1 items-center py-1 pr-2">
+            <div className="flex flex-1 flex-col justify-center gap-1 py-1 pr-2">
+              {byHour(h).map((e) => (
+                <GcalChip key={e.id} e={e} />
+              ))}
               {editing === h ? (
                 <HourInput
                   initial={plans[h] ?? ''}
