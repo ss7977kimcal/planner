@@ -34,6 +34,13 @@
     (구글 캘린더는 안 건드림, 병합은 `stamps['gcal:<키>']`). 수정·삭제·기한 불가. 일간 "할 일 n/m 완료"와 주간 "이번 주 할 일 n/m 완료" 개수에 **포함**(`gcalCounts`)
   - 이벤트 날짜는 할 일의 **기한(due)** 기준. 이월(rollover)은 `date`만 바꾸므로 일정은 기한 날짜에 그대로 있음
 
+## 4단계: GitHub Pages 배포
+- 저장소: GitHub `ss7977kimcal/planner`(공개), 주소 https://ss7977kimcal.github.io/planner/
+- `.github/workflows/deploy.yml`: master push → `npm ci` → 빌드 → Pages 배포
+- 클라이언트 ID는 저장소에 넣지 않고 Actions **저장소 변수** `VITE_GOOGLE_CLIENT_ID`(Settings → Secrets and variables → Actions → Variables)
+- `vite.config.ts`: 빌드·preview는 base `/planner/`, 개발 서버는 `/`
+- 구글 클라우드 "승인된 자바스크립트 원본": `https://ss7977kimcal.github.io` (경로 없이)
+
 ## 3단계 계획: 구글 캘린더
 - 권한 범위: `drive.appdata`, `calendar.app.created`, `calendar.events.readonly`
 - **쓰기**: 기한 있는 할 일 → 같은 계정의 "플래너 할 일" 캘린더에 종일 일정
