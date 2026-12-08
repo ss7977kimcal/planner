@@ -1,0 +1,362 @@
+[
+  {
+    "title": "Morning Greeting",
+    "lines": [
+      { "speaker": "A", "en": "Good morning! Did you sleep well?", "ko": "좋은 아침! 잘 잤어?" },
+      { "speaker": "B", "en": "Not really. I stayed up late last night.", "ko": "별로. 어젯밤에 늦게까지 안 잤어." },
+      { "speaker": "A", "en": "Why? Were you studying?", "ko": "왜? 공부했어?" },
+      { "speaker": "B", "en": "No, I was watching a movie.", "ko": "아니, 영화 보고 있었어." },
+      { "speaker": "A", "en": "You should go to bed early tonight.", "ko": "오늘 밤엔 일찍 자야겠다." },
+      { "speaker": "B", "en": "You're right. I'll try.", "ko": "네 말이 맞아. 그래 볼게." }
+    ],
+    "expression": { "en": "stay up late", "ko": "늦게까지 깨어 있다", "example": "I often stay up late on Fridays." }
+  },
+  {
+    "title": "At the Cafe",
+    "lines": [
+      { "speaker": "A", "en": "Hi, what can I get for you?", "ko": "안녕하세요, 뭘 드릴까요?" },
+      { "speaker": "B", "en": "Can I have a hot chocolate, please?", "ko": "핫초코 한 잔 주시겠어요?" },
+      { "speaker": "A", "en": "Sure. What size would you like?", "ko": "네. 어떤 사이즈로 드릴까요?" },
+      { "speaker": "B", "en": "A small one, please.", "ko": "작은 걸로 주세요." },
+      { "speaker": "A", "en": "For here or to go?", "ko": "드시고 가세요, 가져가세요?" },
+      { "speaker": "B", "en": "To go, please. Thank you.", "ko": "가져갈게요. 감사합니다." }
+    ],
+    "expression": { "en": "For here or to go?", "ko": "드시고 가세요, 가져가세요?", "example": "For here or to go? — For here, please." }
+  },
+  {
+    "title": "Weekend Plans",
+    "lines": [
+      { "speaker": "A", "en": "What are you going to do this weekend?", "ko": "이번 주말에 뭐 할 거야?" },
+      { "speaker": "B", "en": "I'm going to visit my grandparents.", "ko": "조부모님 댁에 갈 거야." },
+      { "speaker": "A", "en": "That sounds nice. Where do they live?", "ko": "좋겠다. 어디 사셔?" },
+      { "speaker": "B", "en": "They live in Busan, near the beach.", "ko": "부산에 사셔, 해변 근처에." },
+      { "speaker": "A", "en": "Wow, I'm jealous!", "ko": "와, 부럽다!" },
+      { "speaker": "B", "en": "I'll bring you a souvenir.", "ko": "기념품 사다 줄게." }
+    ],
+    "expression": { "en": "I'm jealous!", "ko": "부럽다!", "example": "You went to Jeju? I'm jealous!" }
+  },
+  {
+    "title": "Asking for Directions",
+    "lines": [
+      { "speaker": "A", "en": "Excuse me, where is the subway station?", "ko": "실례합니다, 지하철역이 어디예요?" },
+      { "speaker": "B", "en": "Go straight and turn left at the bank.", "ko": "쭉 가서 은행에서 왼쪽으로 도세요." },
+      { "speaker": "A", "en": "Is it far from here?", "ko": "여기서 멀어요?" },
+      { "speaker": "B", "en": "No, it's about five minutes on foot.", "ko": "아니요, 걸어서 5분 정도예요." },
+      { "speaker": "A", "en": "Thank you so much.", "ko": "정말 감사합니다." },
+      { "speaker": "B", "en": "No problem. Have a nice day!", "ko": "천만에요. 좋은 하루 보내세요!" }
+    ],
+    "expression": { "en": "on foot", "ko": "걸어서", "example": "I go to school on foot." }
+  },
+  {
+    "title": "Feeling Sick",
+    "lines": [
+      { "speaker": "A", "en": "You look tired. Are you okay?", "ko": "피곤해 보여. 괜찮아?" },
+      { "speaker": "B", "en": "I have a headache and a sore throat.", "ko": "머리가 아프고 목이 아파." },
+      { "speaker": "A", "en": "Maybe you caught a cold.", "ko": "감기에 걸렸나 보다." },
+      { "speaker": "B", "en": "I think so. I feel cold, too.", "ko": "그런 것 같아. 춥기도 해." },
+      { "speaker": "A", "en": "You should see a doctor.", "ko": "병원에 가 보는 게 좋겠어." },
+      { "speaker": "B", "en": "Okay, I'll go after school.", "ko": "알았어, 방과 후에 갈게." }
+    ],
+    "expression": { "en": "catch a cold", "ko": "감기에 걸리다", "example": "Wear a jacket, or you'll catch a cold." }
+  },
+  {
+    "title": "Favorite Food",
+    "lines": [
+      { "speaker": "A", "en": "What's your favorite food?", "ko": "제일 좋아하는 음식이 뭐야?" },
+      { "speaker": "B", "en": "I love spicy rice cakes.", "ko": "떡볶이를 정말 좋아해." },
+      { "speaker": "A", "en": "Really? Isn't it too spicy for you?", "ko": "정말? 너한테 너무 맵지 않아?" },
+      { "speaker": "B", "en": "Not at all. The spicier, the better!", "ko": "전혀. 매울수록 좋아!" },
+      { "speaker": "A", "en": "Let's eat some together after class.", "ko": "수업 끝나고 같이 먹자." },
+      { "speaker": "B", "en": "Sounds great!", "ko": "좋아!" }
+    ],
+    "expression": { "en": "The more, the better.", "ko": "많을수록 좋다.", "example": "The spicier, the better!" }
+  },
+  {
+    "title": "Lost Item",
+    "lines": [
+      { "speaker": "A", "en": "What are you looking for?", "ko": "뭐 찾고 있어?" },
+      { "speaker": "B", "en": "I can't find my phone anywhere.", "ko": "휴대폰을 아무 데서도 못 찾겠어." },
+      { "speaker": "A", "en": "When did you last use it?", "ko": "마지막으로 언제 썼어?" },
+      { "speaker": "B", "en": "In the classroom, I think.", "ko": "교실에서였던 것 같아." },
+      { "speaker": "A", "en": "Let me call it for you.", "ko": "내가 전화 걸어 볼게." },
+      { "speaker": "B", "en": "Oh, I hear it! It's in my bag.", "ko": "아, 소리 난다! 가방 안에 있네." }
+    ],
+    "expression": { "en": "Let me ~", "ko": "내가 ~해 줄게", "example": "Let me help you with that." }
+  },
+  {
+    "title": "The Weather",
+    "lines": [
+      { "speaker": "A", "en": "How's the weather today?", "ko": "오늘 날씨 어때?" },
+      { "speaker": "B", "en": "It's cloudy, and it might rain.", "ko": "흐리고 비가 올지도 몰라." },
+      { "speaker": "A", "en": "Oh no, I didn't bring an umbrella.", "ko": "이런, 우산 안 가져왔는데." },
+      { "speaker": "B", "en": "You can share mine.", "ko": "내 거 같이 써도 돼." },
+      { "speaker": "A", "en": "Thanks. You're a lifesaver.", "ko": "고마워. 네 덕분에 살았다." },
+      { "speaker": "B", "en": "Anytime!", "ko": "언제든지!" }
+    ],
+    "expression": { "en": "You're a lifesaver.", "ko": "덕분에 살았어.", "example": "You brought my homework? You're a lifesaver!" }
+  },
+  {
+    "title": "New Hobby",
+    "lines": [
+      { "speaker": "A", "en": "Do you have any hobbies?", "ko": "취미 있어?" },
+      { "speaker": "B", "en": "I started learning the guitar.", "ko": "기타 배우기 시작했어." },
+      { "speaker": "A", "en": "Cool! Is it difficult?", "ko": "멋지다! 어려워?" },
+      { "speaker": "B", "en": "A little, but it's a lot of fun.", "ko": "조금, 그래도 정말 재밌어." },
+      { "speaker": "A", "en": "Can you play a song for me?", "ko": "나한테 한 곡 쳐 줄 수 있어?" },
+      { "speaker": "B", "en": "Maybe next month. I need more practice.", "ko": "다음 달쯤에. 연습이 더 필요해." }
+    ],
+    "expression": { "en": "a lot of fun", "ko": "정말 재미있는", "example": "The school festival was a lot of fun." }
+  },
+  {
+    "title": "Shopping for Clothes",
+    "lines": [
+      { "speaker": "A", "en": "Can I help you?", "ko": "도와드릴까요?" },
+      { "speaker": "B", "en": "Yes, I'm looking for a blue jacket.", "ko": "네, 파란 재킷을 찾고 있어요." },
+      { "speaker": "A", "en": "How about this one?", "ko": "이건 어떠세요?" },
+      { "speaker": "B", "en": "It looks nice. Can I try it on?", "ko": "멋지네요. 입어 봐도 돼요?" },
+      { "speaker": "A", "en": "Of course. The fitting room is over there.", "ko": "물론이죠. 탈의실은 저쪽이에요." },
+      { "speaker": "B", "en": "Thank you.", "ko": "감사합니다." }
+    ],
+    "expression": { "en": "try ~ on", "ko": "~을 입어 보다", "example": "Can I try these shoes on?" }
+  },
+  {
+    "title": "Making Plans",
+    "lines": [
+      { "speaker": "A", "en": "Are you free on Saturday?", "ko": "토요일에 시간 있어?" },
+      { "speaker": "B", "en": "Yes, why?", "ko": "응, 왜?" },
+      { "speaker": "A", "en": "Do you want to go to the library with me?", "ko": "나랑 도서관 갈래?" },
+      { "speaker": "B", "en": "Sure. What time should we meet?", "ko": "좋아. 몇 시에 만날까?" },
+      { "speaker": "A", "en": "How about ten in the morning?", "ko": "오전 10시 어때?" },
+      { "speaker": "B", "en": "Perfect. See you then!", "ko": "딱 좋아. 그때 보자!" }
+    ],
+    "expression": { "en": "How about ~?", "ko": "~은 어때?", "example": "How about pizza for lunch?" }
+  },
+  {
+    "title": "Birthday Party",
+    "lines": [
+      { "speaker": "A", "en": "Happy birthday! This is for you.", "ko": "생일 축하해! 이거 너 주려고." },
+      { "speaker": "B", "en": "Wow, thank you! Can I open it now?", "ko": "와, 고마워! 지금 열어 봐도 돼?" },
+      { "speaker": "A", "en": "Of course. I hope you like it.", "ko": "물론이지. 마음에 들었으면 좋겠다." },
+      { "speaker": "B", "en": "A new pencil case! I really needed one.", "ko": "새 필통이네! 정말 필요했어." },
+      { "speaker": "A", "en": "I'm glad you like it.", "ko": "마음에 든다니 기뻐." },
+      { "speaker": "B", "en": "You're the best!", "ko": "네가 최고야!" }
+    ],
+    "expression": { "en": "I hope you like it.", "ko": "마음에 들었으면 좋겠어.", "example": "I made this cake. I hope you like it." }
+  },
+  {
+    "title": "School Life",
+    "lines": [
+      { "speaker": "A", "en": "Which subject do you like the most?", "ko": "어떤 과목을 제일 좋아해?" },
+      { "speaker": "B", "en": "I like science the most.", "ko": "과학을 제일 좋아해." },
+      { "speaker": "A", "en": "Why do you like it?", "ko": "왜 좋아해?" },
+      { "speaker": "B", "en": "Because experiments are exciting.", "ko": "실험이 신나니까." },
+      { "speaker": "A", "en": "I'm not good at science.", "ko": "나는 과학을 잘 못해." },
+      { "speaker": "B", "en": "Don't worry. I can help you.", "ko": "걱정 마. 내가 도와줄게." }
+    ],
+    "expression": { "en": "be good at ~", "ko": "~을 잘하다", "example": "She is good at drawing." }
+  },
+  {
+    "title": "At the Restaurant",
+    "lines": [
+      { "speaker": "A", "en": "Are you ready to order?", "ko": "주문하시겠어요?" },
+      { "speaker": "B", "en": "Yes, I'd like the chicken salad.", "ko": "네, 치킨 샐러드로 할게요." },
+      { "speaker": "A", "en": "Would you like something to drink?", "ko": "음료도 드릴까요?" },
+      { "speaker": "B", "en": "Just water, please.", "ko": "물만 주세요." },
+      { "speaker": "A", "en": "Okay. It'll be ready in ten minutes.", "ko": "네. 10분 후에 준비됩니다." },
+      { "speaker": "B", "en": "Great, thanks.", "ko": "좋아요, 감사합니다." }
+    ],
+    "expression": { "en": "I'd like ~", "ko": "~로 할게요 / ~을 원해요", "example": "I'd like a glass of orange juice." }
+  },
+  {
+    "title": "Late for School",
+    "lines": [
+      { "speaker": "A", "en": "Hurry up! We're going to be late.", "ko": "서둘러! 우리 늦겠어." },
+      { "speaker": "B", "en": "Wait, I need to find my shoes.", "ko": "잠깐, 신발 찾아야 해." },
+      { "speaker": "A", "en": "The bus leaves in three minutes.", "ko": "버스가 3분 후에 떠나." },
+      { "speaker": "B", "en": "Okay, I'm ready. Let's go!", "ko": "됐어, 준비 끝. 가자!" },
+      { "speaker": "A", "en": "Run! The bus is coming.", "ko": "뛰어! 버스 온다." },
+      { "speaker": "B", "en": "Phew, we made it!", "ko": "휴, 겨우 탔다!" }
+    ],
+    "expression": { "en": "We made it!", "ko": "해냈다! / 제때 도착했다!", "example": "The train was leaving, but we made it." }
+  },
+  {
+    "title": "Helping a Friend",
+    "lines": [
+      { "speaker": "A", "en": "Can you do me a favor?", "ko": "부탁 하나 들어줄래?" },
+      { "speaker": "B", "en": "Sure. What is it?", "ko": "그래. 뭔데?" },
+      { "speaker": "A", "en": "Can you help me move this desk?", "ko": "이 책상 옮기는 것 좀 도와줄래?" },
+      { "speaker": "B", "en": "No problem. Where should we put it?", "ko": "문제없어. 어디에 둘까?" },
+      { "speaker": "A", "en": "Next to the window, please.", "ko": "창문 옆에 부탁해." },
+      { "speaker": "B", "en": "Okay. One, two, three, lift!", "ko": "알았어. 하나, 둘, 셋, 들어!" }
+    ],
+    "expression": { "en": "Can you do me a favor?", "ko": "부탁 하나 들어줄래?", "example": "Can you do me a favor and close the door?" }
+  },
+  {
+    "title": "Pets",
+    "lines": [
+      { "speaker": "A", "en": "Do you have any pets?", "ko": "반려동물 있어?" },
+      { "speaker": "B", "en": "Yes, I have a cat named Coco.", "ko": "응, 코코라는 고양이가 있어." },
+      { "speaker": "A", "en": "How old is she?", "ko": "몇 살이야?" },
+      { "speaker": "B", "en": "She's three years old.", "ko": "세 살이야." },
+      { "speaker": "A", "en": "Can I see a picture of her?", "ko": "사진 좀 볼 수 있어?" },
+      { "speaker": "B", "en": "Here you go. Isn't she cute?", "ko": "여기 있어. 귀엽지 않아?" }
+    ],
+    "expression": { "en": "Here you go.", "ko": "여기 있어.", "example": "Can I borrow a pen? — Here you go." }
+  },
+  {
+    "title": "Exam Week",
+    "lines": [
+      { "speaker": "A", "en": "The math test is tomorrow.", "ko": "수학 시험이 내일이야." },
+      { "speaker": "B", "en": "I know. I'm so nervous.", "ko": "알아. 너무 긴장돼." },
+      { "speaker": "A", "en": "Let's study together tonight.", "ko": "오늘 밤에 같이 공부하자." },
+      { "speaker": "B", "en": "Good idea. Where should we meet?", "ko": "좋은 생각이야. 어디서 만날까?" },
+      { "speaker": "A", "en": "At my house after dinner.", "ko": "저녁 먹고 우리 집에서." },
+      { "speaker": "B", "en": "Okay. Good luck to both of us!", "ko": "좋아. 우리 둘 다 행운을 빌어!" }
+    ],
+    "expression": { "en": "Good luck!", "ko": "행운을 빌어!", "example": "Good luck on your test!" }
+  },
+  {
+    "title": "Sports Day",
+    "lines": [
+      { "speaker": "A", "en": "Did you watch the soccer game?", "ko": "축구 경기 봤어?" },
+      { "speaker": "B", "en": "Yes! Our team won two to one.", "ko": "응! 우리 팀이 2대 1로 이겼어." },
+      { "speaker": "A", "en": "Who scored the winning goal?", "ko": "결승골은 누가 넣었어?" },
+      { "speaker": "B", "en": "Minho did. It was amazing.", "ko": "민호가. 정말 대단했어." },
+      { "speaker": "A", "en": "I wish I had been there.", "ko": "나도 거기 있었으면 좋았을 텐데." },
+      { "speaker": "B", "en": "Let's go to the next game together.", "ko": "다음 경기엔 같이 가자." }
+    ],
+    "expression": { "en": "It was amazing.", "ko": "정말 대단했어.", "example": "The concert last night was amazing." }
+  },
+  {
+    "title": "On the Phone",
+    "lines": [
+      { "speaker": "A", "en": "Hello? May I speak to Jisu?", "ko": "여보세요? 지수랑 통화할 수 있을까요?" },
+      { "speaker": "B", "en": "Speaking. Who's calling?", "ko": "전데요. 누구세요?" },
+      { "speaker": "A", "en": "It's me, Tom. Are you busy?", "ko": "나야, 톰. 바빠?" },
+      { "speaker": "B", "en": "No, I'm just watching TV.", "ko": "아니, 그냥 TV 보고 있어." },
+      { "speaker": "A", "en": "Do you want to play badminton?", "ko": "배드민턴 칠래?" },
+      { "speaker": "B", "en": "Sure! I'll be right out.", "ko": "좋아! 바로 나갈게." }
+    ],
+    "expression": { "en": "May I speak to ~?", "ko": "~와 통화할 수 있을까요?", "example": "May I speak to Mr. Kim?" }
+  },
+  {
+    "title": "Cleaning the Room",
+    "lines": [
+      { "speaker": "A", "en": "Your room is so messy!", "ko": "네 방 너무 지저분하다!" },
+      { "speaker": "B", "en": "I know. I was too busy this week.", "ko": "알아. 이번 주에 너무 바빴어." },
+      { "speaker": "A", "en": "Let's clean it up together.", "ko": "같이 치우자." },
+      { "speaker": "B", "en": "Really? Thank you!", "ko": "정말? 고마워!" },
+      { "speaker": "A", "en": "You pick up the books, and I'll vacuum.", "ko": "너는 책 정리해, 나는 청소기 돌릴게." },
+      { "speaker": "B", "en": "Deal!", "ko": "좋아, 그렇게 하자!" }
+    ],
+    "expression": { "en": "Deal!", "ko": "좋아, 그렇게 하자!", "example": "I'll cook if you wash the dishes. — Deal!" }
+  },
+  {
+    "title": "Travel Story",
+    "lines": [
+      { "speaker": "A", "en": "How was your trip to Jeju?", "ko": "제주도 여행 어땠어?" },
+      { "speaker": "B", "en": "It was wonderful. The sea was so blue.", "ko": "정말 좋았어. 바다가 정말 파랬어." },
+      { "speaker": "A", "en": "What did you do there?", "ko": "거기서 뭐 했어?" },
+      { "speaker": "B", "en": "I climbed Hallasan and rode a horse.", "ko": "한라산 올라가고 말도 탔어." },
+      { "speaker": "A", "en": "That sounds exciting!", "ko": "신났겠다!" },
+      { "speaker": "B", "en": "You should go there someday.", "ko": "너도 언젠가 꼭 가 봐." }
+    ],
+    "expression": { "en": "How was ~?", "ko": "~은 어땠어?", "example": "How was your weekend?" }
+  },
+  {
+    "title": "Borrowing a Book",
+    "lines": [
+      { "speaker": "A", "en": "Can I borrow your English book?", "ko": "네 영어책 빌려도 돼?" },
+      { "speaker": "B", "en": "Sure. When will you give it back?", "ko": "그래. 언제 돌려줄 거야?" },
+      { "speaker": "A", "en": "I'll return it by Friday.", "ko": "금요일까지 돌려줄게." },
+      { "speaker": "B", "en": "Okay. Please don't write in it.", "ko": "알았어. 안에 글씨는 쓰지 말아 줘." },
+      { "speaker": "A", "en": "Don't worry. I'll be careful.", "ko": "걱정 마. 조심할게." },
+      { "speaker": "B", "en": "Here it is.", "ko": "여기 있어." }
+    ],
+    "expression": { "en": "give ~ back", "ko": "~을 돌려주다", "example": "Please give my pen back." }
+  },
+  {
+    "title": "Healthy Habits",
+    "lines": [
+      { "speaker": "A", "en": "How do you stay healthy?", "ko": "너는 어떻게 건강을 유지해?" },
+      { "speaker": "B", "en": "I jog every morning.", "ko": "매일 아침 조깅해." },
+      { "speaker": "A", "en": "Every morning? That's great.", "ko": "매일 아침? 대단하다." },
+      { "speaker": "B", "en": "I also try to eat lots of vegetables.", "ko": "채소도 많이 먹으려고 노력해." },
+      { "speaker": "A", "en": "I should start exercising, too.", "ko": "나도 운동을 시작해야겠어." },
+      { "speaker": "B", "en": "Why don't you join me tomorrow?", "ko": "내일 나랑 같이 하는 게 어때?" }
+    ],
+    "expression": { "en": "Why don't you ~?", "ko": "~하는 게 어때?", "example": "Why don't you take a break?" }
+  },
+  {
+    "title": "Movie Night",
+    "lines": [
+      { "speaker": "A", "en": "Let's watch a movie tonight.", "ko": "오늘 밤에 영화 보자." },
+      { "speaker": "B", "en": "Okay. What kind of movies do you like?", "ko": "좋아. 어떤 종류의 영화 좋아해?" },
+      { "speaker": "A", "en": "I like comedies. How about you?", "ko": "나는 코미디 좋아해. 너는?" },
+      { "speaker": "B", "en": "I prefer action movies.", "ko": "나는 액션 영화가 더 좋아." },
+      { "speaker": "A", "en": "Then let's watch an action comedy!", "ko": "그럼 액션 코미디 보자!" },
+      { "speaker": "B", "en": "Perfect. I'll make some popcorn.", "ko": "완벽해. 내가 팝콘 만들게." }
+    ],
+    "expression": { "en": "How about you?", "ko": "너는 어때?", "example": "I'm from Seoul. How about you?" }
+  },
+  {
+    "title": "Saying Sorry",
+    "lines": [
+      { "speaker": "A", "en": "I'm sorry I'm late.", "ko": "늦어서 미안해." },
+      { "speaker": "B", "en": "That's okay. What happened?", "ko": "괜찮아. 무슨 일 있었어?" },
+      { "speaker": "A", "en": "There was a lot of traffic.", "ko": "차가 많이 막혔어." },
+      { "speaker": "B", "en": "I see. The movie hasn't started yet.", "ko": "그렇구나. 영화 아직 시작 안 했어." },
+      { "speaker": "A", "en": "Good. I'll buy the snacks.", "ko": "다행이다. 간식은 내가 살게." },
+      { "speaker": "B", "en": "Thanks. Let's go in.", "ko": "고마워. 들어가자." }
+    ],
+    "expression": { "en": "What happened?", "ko": "무슨 일 있었어?", "example": "You look upset. What happened?" }
+  },
+  {
+    "title": "Future Dreams",
+    "lines": [
+      { "speaker": "A", "en": "What do you want to be in the future?", "ko": "나중에 뭐가 되고 싶어?" },
+      { "speaker": "B", "en": "I want to be a vet.", "ko": "수의사가 되고 싶어." },
+      { "speaker": "A", "en": "Why do you want to be a vet?", "ko": "왜 수의사가 되고 싶어?" },
+      { "speaker": "B", "en": "Because I love animals.", "ko": "동물을 정말 좋아하니까." },
+      { "speaker": "A", "en": "I'm sure you'll be a great vet.", "ko": "넌 분명 훌륭한 수의사가 될 거야." },
+      { "speaker": "B", "en": "Thanks. What about your dream?", "ko": "고마워. 네 꿈은?" }
+    ],
+    "expression": { "en": "I'm sure ~", "ko": "분명 ~할 거야", "example": "I'm sure you'll do well." }
+  },
+  {
+    "title": "Cooking Together",
+    "lines": [
+      { "speaker": "A", "en": "Do you know how to make pancakes?", "ko": "팬케이크 만드는 법 알아?" },
+      { "speaker": "B", "en": "Yes, it's easy. First, mix flour and milk.", "ko": "응, 쉬워. 먼저 밀가루랑 우유를 섞어." },
+      { "speaker": "A", "en": "Then what?", "ko": "그다음엔?" },
+      { "speaker": "B", "en": "Add an egg and a little sugar.", "ko": "달걀 하나랑 설탕 조금 넣어." },
+      { "speaker": "A", "en": "And cook it in a pan?", "ko": "그리고 팬에 굽는 거야?" },
+      { "speaker": "B", "en": "Exactly. Be careful, it's hot!", "ko": "맞아. 조심해, 뜨거워!" }
+    ],
+    "expression": { "en": "how to ~", "ko": "~하는 방법", "example": "Can you teach me how to swim?" }
+  },
+  {
+    "title": "Taking the Bus",
+    "lines": [
+      { "speaker": "A", "en": "Does this bus go to City Hall?", "ko": "이 버스 시청 가나요?" },
+      { "speaker": "B", "en": "No, you need to take bus number 12.", "ko": "아니요, 12번 버스를 타야 해요." },
+      { "speaker": "A", "en": "Where can I take it?", "ko": "어디서 탈 수 있어요?" },
+      { "speaker": "B", "en": "Across the street, at that bus stop.", "ko": "길 건너편, 저 정류장에서요." },
+      { "speaker": "A", "en": "How long does it take?", "ko": "얼마나 걸려요?" },
+      { "speaker": "B", "en": "About twenty minutes.", "ko": "20분 정도요." }
+    ],
+    "expression": { "en": "How long does it take?", "ko": "얼마나 걸려요?", "example": "How long does it take to get there by bike?" }
+  },
+  {
+    "title": "End of the Day",
+    "lines": [
+      { "speaker": "A", "en": "How was your day?", "ko": "오늘 하루 어땠어?" },
+      { "speaker": "B", "en": "It was busy, but I finished everything.", "ko": "바빴지만 다 끝냈어." },
+      { "speaker": "A", "en": "Good job! You must be tired.", "ko": "잘했어! 피곤하겠다." },
+      { "speaker": "B", "en": "A little. I want to take a warm bath.", "ko": "조금. 따뜻한 물로 목욕하고 싶어." },
+      { "speaker": "A", "en": "Get some rest. Tomorrow is another day.", "ko": "좀 쉬어. 내일은 또 내일의 해가 뜨니까." },
+      { "speaker": "B", "en": "Thanks. Good night!", "ko": "고마워. 잘 자!" }
+    ],
+    "expression": { "en": "Tomorrow is another day.", "ko": "내일은 또 내일의 해가 뜬다.", "example": "Don't worry about it. Tomorrow is another day." }
+  }
+]

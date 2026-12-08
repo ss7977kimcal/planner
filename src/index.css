@@ -1,0 +1,52 @@
+@import 'tailwindcss';
+
+@theme {
+  --font-sans: 'Inter', 'Noto Sans KR', system-ui, -apple-system, sans-serif;
+  --color-bg: #f6f6f4;
+  --color-card-head: #f1f1ef;
+  --color-line: #e7e7e4;
+  --color-ink: #111111;
+  --color-sub: #6b6b68;
+  --color-faint: #a3a3a0;
+  --color-due-today: #2563eb;
+  --color-overdue: #ea580c;
+  --color-plan: #e8eefb;
+  --radius-card: 16px;
+}
+
+html,
+body {
+  background: var(--color-bg);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  -webkit-tap-highlight-color: transparent;
+  -webkit-font-smoothing: antialiased;
+}
+
+body {
+  overscroll-behavior-y: none;
+}
+
+/* 숫자 폭 고정 */
+.tnum {
+  font-variant-numeric: tabular-nums;
+}
+
+@layer base {
+  input,
+  textarea,
+  button {
+    font: inherit;
+    color: inherit;
+  }
+
+  /* iOS 줌 방지: 입력창 16px 이상 */
+  input,
+  textarea {
+    font-size: 16px;
+  }
+}
+
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom);
+}
