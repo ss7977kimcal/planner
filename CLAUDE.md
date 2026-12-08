@@ -40,6 +40,11 @@
 - 클라이언트 ID는 저장소에 넣지 않고 Actions **저장소 변수** `VITE_GOOGLE_CLIENT_ID`(Settings → Secrets and variables → Actions → Variables)
 - `vite.config.ts`: 빌드·preview는 base `/planner/`, 개발 서버는 `/`
 - 구글 클라우드 "승인된 자바스크립트 원본": `https://ss7977kimcal.github.io` (경로 없이)
+- 배포 환경 허용 브랜치: Settings → Environments → `github-pages` → Deployment branches 를 **`master`**로 바꿔 둠(2026-12-08).
+  빈 저장소에서 Pages를 켜면 `main`만 허용으로 만들어져서 "Branch "master" is not allowed to deploy to github-pages" 오류가 났었음.
+  브랜치 이름을 바꾸거나 저장소를 새로 만들면 이 설정도 다시 확인할 것
+- 4단계 배포 완료(2026-12-08): Actions 빌드·배포 성공, 배포 주소에서 앱·매니페스트·아이콘·서비스 워커 정상 확인
+- 커밋 작성자는 이 저장소에서 `ss7977kimcal <ss7977kimcal@users.noreply.github.com>`(개인 메일 비공개)
 
 ## 3단계 계획: 구글 캘린더
 - 권한 범위: `drive.appdata`, `calendar.app.created`, `calendar.events.readonly`
