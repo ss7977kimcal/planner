@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { CalendarDays, Clock, ListChecks, NotebookPen, Plus } from 'lucide-react'
-import { formatLong, type DateKey } from '../lib/date'
-import { todosOn, usePlanner } from '../store'
+import { formatLong, formatShort, type DateKey } from '../lib/date'
+import { todosForDay, usePlanner } from '../store'
 import { useCalendar } from '../calendar'
 import { gcalCounts, gcalDoneKey, type GEvent } from '../lib/calendar'
 import { HOURS, type Todo } from '../types'
@@ -11,7 +11,7 @@ import { EnglishCard } from './EnglishCard'
 export function DayView({ date, onEditTodo }: { date: DateKey; onEditTodo: (t: Todo) => void }) {
   const { data, today } = usePlanner()
   const { events } = useCalendar()
-  const todos = todosOn(data, date)
+  const todos = todosForDay(data, date, today)
   // 완료 개수: 할 일 + 그날의 구글 캘린더 일정
   const g = gcalCounts(date, events[date], data.gcalDone)
   const done = todos.filter((t) => t.done).length + g.done
@@ -96,7 +96,14 @@ function TodoCard({
                 className="flex min-h-12 flex-1 flex-col items-start justify-center gap-1 py-2 text-left"
               >
                 <span className={`text-[15px] leading-snug ${t.done ? 'text-faint line-through' : ''}`}>{t.title}</span>
-                {t.due && <DueBadge due={t.due} done={t.done} today={today} />}
+                {(t.due || t.date !== date) && (
+                  <span className="flex flex-wrap items-center gap-1.5">
+                    {t.due && <DueBadge due={t.due} done={t.done} today={today} />}
+                    {t.date !== date && (
+                      <span className="text-[11.5px] text-faint tnum">{formatShort(t.date)} 할 일</span>
+                    )}
+                  </span>
+                )}
               </button>
             </li>
           ))}

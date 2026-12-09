@@ -4,7 +4,7 @@
 - React 19 + Vite + TypeScript + Tailwind v4, PWA(vite-plugin-pwa)
 - 플래너 전용 구글 계정 1개 사용. 로그인은 **인증 서버(Cloudflare Worker, `worker/`)** 경유 — 아래 "인증 서버" 참고
 - 데이터: Google Drive **appDataFolder**의 `planner-data.json` (로컬에도 저장, 2분마다 pull, 변경 시 2초 디바운스 push, `lib/merge.ts`로 병합)
-- 화면: 일/주/월 보기, 할 일(체크·기한·이월), 06~23시 시간대별 계획, 메모, 오늘의 영어 회화(중학교 수준 6줄, `src/data/dialogues.json` 30개)
+- 화면: 일/주/월 보기, 할 일(체크·기한, 미완료는 오늘 화면에 모아 보기), 06~23시 시간대별 계획, 메모, 오늘의 영어 회화(중학교 수준 6줄, `src/data/dialogues.json` 30개)
 - UI 문구·코드 주석은 한국어
 
 ## 규칙
@@ -20,7 +20,7 @@
 
 ## 구조
 - `src/main.tsx` — Provider 트리: PlannerProvider → SyncProvider → (CalendarProvider) → App
-- `src/store.tsx` — 플래너 데이터 상태(할 일, 계획, 메모, 이월)
+- `src/store.tsx` — 플래너 데이터 상태(할 일, 계획, 메모)
 - `src/sync.tsx` — 드라이브 동기화 상태 머신(`SyncStatus`: local/signedOut/reconnect/saving/saved/offline …)
 - `src/lib/google.ts` — 인증 서버 로그인·토큰 갱신(`startLogin`/`handleAuthRedirect`/`refreshToken`), 드라이브 API(`gfetch`)
 - `worker/` — 인증 서버(Cloudflare Worker). `npx wrangler deploy`로 수동 배포
@@ -29,6 +29,9 @@
 
 ## 진행 상황
 - 1단계(화면), 2단계(구글 드라이브 저장) 완료 — 커밋 `d1fef2d`
+- 이월(날짜 옮기기) 기능은 **없앰**(2026-12-09). 할 일의 `date`는 만든 날짜 그대로
+- 오늘 화면 할 일 목록(`todosForDay`): 그날 할 일 + 미완료 중 **날짜가 오늘 이전**이거나 **기한이 오늘·지난** 할 일
+  ("12/6 할 일"처럼 원래 날짜 표시). 개수에도 포함. 지난 날짜 화면에도 그대로 보임. 주간 화면은 날짜 기준 그대로
 - 날짜 선택 달력: TodoSheet의 "날짜 선택" 칩 → `src/components/MiniCalendar.tsx`가 펼쳐짐(월요일 시작)
 - 3단계(구글 캘린더) 완료(2026-12-08), 폰·구글 캘린더 양쪽에서 사용자 확인됨. `wip/stage3-calendar` 초안을 합쳐서 완성(이 브랜치는 이제 불필요)
   - `src/calendar.tsx`(CalendarProvider: 쓰기·읽기), `src/lib/calendar.ts`(Calendar API)
@@ -38,7 +41,7 @@
     저장 배지 메뉴의 "캘린더 권한 허용"만 권한 3개를 동의 화면으로 요청(`requestToken({ all: true })`)
   - 일간 할 일 목록 맨 위에 그날의 기본 캘린더 일정 표시(회색, 종일→시간순). 체크하면 `data.gcalDone['날짜|일정ID']`에만 저장
     (구글 캘린더는 안 건드림, 병합은 `stamps['gcal:<키>']`). 수정·삭제·기한 불가. 일간 "할 일 n/m 완료"와 주간 "이번 주 할 일 n/m 완료" 개수에 **포함**(`gcalCounts`)
-  - 이벤트 날짜는 할 일의 **기한(due)** 기준. 이월(rollover)은 `date`만 바꾸므로 일정은 기한 날짜에 그대로 있음
+  - 이벤트 날짜는 할 일의 **기한(due)** 기준(만든 날짜와 무관)
 
 ## 인증 서버 (2026-12-09, 로그인 유지)
 - 주소: https://planner-auth.planner-auth.workers.dev (Cloudflare 계정은 플래너 계정 Gmail로 가입)
@@ -88,7 +91,7 @@
 - 권한 범위: `drive.appdata`, `calendar.app.created`, `calendar.events.readonly`
 - **쓰기**: 기한 있는 할 일 → 같은 계정의 "플래너 할 일" 캘린더에 종일 일정
   - 이벤트 ID 저장 + `extendedProperties.private`로 중복 방지
-  - (2026-12-09 변경) 완료하면 이벤트 **삭제**, 완료 취소하면 같은 ID로 다시 생성. 할 일 삭제·기한 삭제 시 이벤트 삭제, 이월 시 날짜 이동
+  - (2026-12-09 변경) 완료하면 이벤트 **삭제**, 완료 취소하면 같은 ID로 다시 생성. 할 일 삭제·기한 삭제 시 이벤트 삭제
 - **읽기**: 기본(primary) 캘린더 일정을 읽기 전용으로 표시
   - `singleEvents=true`, "플래너 할 일" 캘린더는 제외
   - 일간: 시간 칸에, 종일 일정은 맨 위 / 주·월: 점 표시

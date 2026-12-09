@@ -4,7 +4,7 @@ export interface Todo {
   id: string
   title: string
   done: boolean
-  /** 할 일이 놓인 날짜(미완료면 다음 날로 이월됨) */
+  /** 할 일을 만든 날짜(바뀌지 않음. 미완료면 오늘 화면에도 함께 보임) */
   date: DateKey
   /** 마감일 */
   due: DateKey | null
@@ -25,7 +25,7 @@ export interface PlannerData {
   deleted: Record<string, number>
   /** 날짜별 메모/계획의 마지막 수정 시각(병합용): { 'memo:2026-12-07': ts, 'plan:2026-12-07': ts } */
   stamps: Record<string, number>
-  /** 마지막으로 이월 처리를 한 날짜 */
+  /** 예전 이월 기능의 흔적(더 이상 안 씀, 기존 데이터 호환용) */
   lastRollover: DateKey | null
   /** 앱이 만든 "플래너 할 일" 캘린더 ID */
   calendarId: string | null

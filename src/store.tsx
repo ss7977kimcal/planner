@@ -22,21 +22,6 @@ function save(data: PlannerData) {
   }
 }
 
-/** 오늘 이전 날짜의 미완료 할 일을 오늘로 옮깁니다. (변경 없으면 같은 객체 반환) */
-export function rollover(data: PlannerData, today: DateKey): PlannerData {
-  const now = Date.now()
-  let changed = false
-  const todos = data.todos.map((t) => {
-    if (!t.done && t.date < today) {
-      changed = true
-      return { ...t, date: today, updatedAt: now }
-    }
-    return t
-  })
-  if (!changed && data.lastRollover === today) return data
-  return { ...data, todos: changed ? todos : data.todos, lastRollover: today, updatedAt: changed ? now : data.updatedAt }
-}
-
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`)
 
 interface Store {
@@ -58,7 +43,7 @@ const Ctx = createContext<Store | null>(null)
 
 export function PlannerProvider({ children }: { children: ReactNode }) {
   const [today, setToday] = useState(todayKey)
-  const [data, setData] = useState<PlannerData>(() => rollover(load(), todayKey()))
+  const [data, setData] = useState<PlannerData>(load)
 
   // 날짜가 바뀌었는지 주기적으로 확인(자정 넘김, 앱 복귀)
   useEffect(() => {
@@ -72,10 +57,6 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
   }, [])
 
   useEffect(() => {
-    setData((d) => rollover(d, today))
-  }, [today])
-
-  useEffect(() => {
     save(data)
   }, [data])
 
@@ -85,7 +66,7 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
 
   const replace = useCallback((fn: (d: PlannerData) => PlannerData) => {
     setData((d) => {
-      const next = rollover(fn(d), todayKey())
+      const next = fn(d)
       return JSON.stringify(next) === JSON.stringify(d) ? d : next
     })
   }, [])
@@ -156,6 +137,21 @@ export function usePlanner(): Store {
 
 // ---- 조회 헬퍼 ----
 export const todosOn = (data: PlannerData, date: DateKey) => data.todos.filter((t) => t.date === date)
+
+/**
+ * 일간 화면에 보일 할 일. 할 일의 날짜(date)는 절대 바꾸지 않고(이월로 옮기지 않음), 보여주기만 함.
+ * 오늘 화면에는 그날 할 일에 더해, 미완료 할 일 중
+ * - 날짜가 오늘 이전인 것(예전 이월 기능 대신)
+ * - 기한이 오늘이거나 지난 것(날짜가 미래여도)
+ * 을 함께 보여줌. 구글 캘린더 일정은 지금처럼 기한 날짜 기준
+ */
+export const todosForDay = (data: PlannerData, date: DateKey, today: DateKey) =>
+  data.todos.filter(
+    (t) =>
+      t.date === date ||
+      (date === today && !t.done && (t.date < today || (!!t.due && t.due <= today))),
+  )
+
 export const dueOn = (data: PlannerData, date: DateKey) => data.todos.filter((t) => t.due === date)
 export const scheduleOn = (data: PlannerData, date: DateKey) =>
   Object.entries(data.schedule[date] ?? {})
