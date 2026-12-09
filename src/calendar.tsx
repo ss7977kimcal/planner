@@ -3,7 +3,7 @@ import { usePlanner } from './store'
 import { useSync } from './sync'
 import { AuthError, NetworkError, SCOPE_CAL_APP, SCOPE_CAL_READ, getValidToken } from './lib/google'
 import { CalendarAccessError, ensurePlannerCalendar, fetchPrimaryEvents, reconcileTodos, wantsEvent, type GEventMap } from './lib/calendar'
-import type { DateKey } from './lib/date'
+import { todayKey, type DateKey } from './lib/date'
 import type { PlannerData } from './types'
 
 interface CalendarCtx {
@@ -38,14 +38,17 @@ const WRITTEN_AT_KEY = 'planner-cal-written-at'
 /** 캘린더 반영이 실패(삭제 실패 등)하면 이 간격으로 다시 시도 */
 const RETRY_MS = 30 * 1000
 
-/** 캘린더에 반영할 내용의 요약: 이게 바뀌면 다시 쓰기 */
-const sigOf = (d: PlannerData) =>
-  JSON.stringify([d.calendarId, d.todos.filter((t) => t.due).map((t) => [t.id, t.title, t.done, t.due])])
+/**
+ * 캘린더에 반영할 내용의 요약: 이게 바뀌면 다시 쓰기.
+ * 오늘 날짜도 포함 → 날짜가 바뀌면(앱 처음 열 때·자정) 지난 미완료 일정을 오늘로 옮기고 "⚠ " 갱신
+ */
+const sigOf = (d: PlannerData, today: DateKey) =>
+  JSON.stringify([today, d.calendarId, d.todos.map((t) => [t.id, t.title, t.done, t.date, t.due])])
 /** 바뀐 게 없어도 이 간격으로 한 번씩 캘린더를 점검(다른 기기에서 생긴 중복 정리 등) */
 const RECHECK_MS = 10 * 60 * 1000
 
 export function CalendarProvider({ children }: { children: ReactNode }) {
-  const { data, replace } = usePlanner()
+  const { data, replace, today } = usePlanner()
   const { status, scopes, tokenVersion, lastSavedAt } = useSync()
   // 캘린더 권한은 각각 따로 판단: 없으면 그 기능만 꺼지고 드라이브 저장은 그대로
   const canWrite = scopes.split(' ').includes(SCOPE_CAL_APP)
@@ -71,7 +74,7 @@ export function CalendarProvider({ children }: { children: ReactNode }) {
     () => Number(localStorage.getItem(WRITTEN_AT_KEY)) || null,
   )
 
-  const signature = useMemo(() => sigOf(data), [data])
+  const signature = useMemo(() => sigOf(data, today), [data, today])
   // 드라이브 동기화가 끝날 때마다(다른 기기 변경 포함) 캘린더를 한 번씩 점검
   const lastSavedRef = useRef(lastSavedAt)
   lastSavedRef.current = lastSavedAt
@@ -93,11 +96,13 @@ export function CalendarProvider({ children }: { children: ReactNode }) {
     checkedSavedAt.current = lastSavedRef.current
     try {
       const snap = dataRef.current
+      // 기기 시계 기준 오늘(자정 직후 store 의 today 갱신 전이어도 정확히)
+      const day = todayKey()
       const calendarId = await ensurePlannerCalendar(snap.calendarId)
       if (calendarId !== snap.calendarId)
         // 캘린더 ID를 바꾼 시각을 남겨, 기기 간 병합 때 최신 값이 이기게 함
         replace((d) => ({ ...d, calendarId, stamps: { ...d.stamps, calendarId: Date.now() } }))
-      const { ids, failed } = await reconcileTodos(calendarId, snap.todos)
+      const { ids, failed } = await reconcileTodos(calendarId, snap.todos, day)
       // 이벤트 ID 기록(내용은 그대로라 updatedAt 은 올리지 않음)
       replace((d) => {
         let changed = false
@@ -120,12 +125,12 @@ export function CalendarProvider({ children }: { children: ReactNode }) {
       if (failed > 0) {
         // 반영 완료로 기록하지 않음 → 30초 뒤 다시 점검하면서 지우기 재시도
         setAccessBlocked(false)
-        setError(`캘린더 일정 ${failed}개를 지우지 못했어요. 30초 뒤 다시 시도해요.`)
+        setError(`캘린더 일정 ${failed}개를 반영하지 못했어요. 30초 뒤 다시 시도해요.`)
         scheduleRetry()
         return
       }
       // 실제로 반영한 스냅샷 기준으로 기록 → 그사이 바뀐 내용은 다음 쓰기에서 처리
-      const sig = sigOf({ ...snap, calendarId })
+      const sig = sigOf({ ...snap, calendarId }, day)
       const now = Date.now()
       lastWritten.current = { sig, at: now }
       setWrittenSig(sig)

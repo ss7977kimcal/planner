@@ -102,19 +102,43 @@ export function eventIdFor(todoId: string): string {
   return `pt${hex}`
 }
 
-function desiredEvent(t: Todo) {
+/** 기한이 지난 할 일의 캘린더 제목 앞에 붙는 표시 */
+const OVERDUE_PREFIX = '⚠ '
+
+type Desired = { summary: string; start: { date: DateKey }; end: { date: DateKey } }
+
+/**
+ * 할 일 → 캘린더 종일 일정의 기간 [시작, 끝] (끝 포함). 앱의 date·due는 바꾸지 않음
+ * - 기한 없음: 그 할 일 날짜 하루. 지났으면 오늘 하루
+ * - 기한 있음(아직 안 지남): 오늘(만든 날이 미래면 만든 날)부터 기한 날까지 이어지는 일정 하나
+ *   → 날짜가 바뀌면 시작일이 오늘로 당겨져 지난 날짜에는 남지 않음
+ * - 기한 지남: 오늘 하루, 제목 앞에 "⚠ "
+ */
+export function eventSpanFor(t: Todo, today: DateKey): { start: DateKey; end: DateKey; overdue: boolean } {
+  if (!t.due) {
+    const d = t.date < today ? today : t.date
+    return { start: d, end: d, overdue: false }
+  }
+  if (t.due < today) return { start: today, end: today, overdue: true }
+  let start = t.date > today ? t.date : today
+  if (start > t.due) start = t.due // 기한이 만든 날보다 앞인 특이한 경우: 기한 하루
+  return { start, end: t.due, overdue: false }
+}
+
+function desiredEvent(t: Todo, today: DateKey): Desired {
+  const { start, end, overdue } = eventSpanFor(t, today)
   return {
-    summary: t.title,
-    start: { date: t.due! },
-    end: { date: addDays(t.due!, 1) },
+    summary: (overdue ? OVERDUE_PREFIX : '') + t.title,
+    start: { date: start },
+    end: { date: addDays(end, 1) }, // 종일 일정의 end 는 다음 날(포함 안 됨)
   }
 }
 
-async function insertEvent(calendarId: string, t: Todo): Promise<string> {
+async function insertEvent(calendarId: string, t: Todo, want: Desired): Promise<string> {
   const id = eventIdFor(t.id)
   const body = {
     id,
-    ...desiredEvent(t),
+    ...want,
     transparency: 'transparent',
     reminders: { useDefault: false, overrides: [] },
     extendedProperties: { private: { [TODO_KEY]: t.id } },
@@ -134,11 +158,11 @@ async function insertEvent(calendarId: string, t: Todo): Promise<string> {
   return id
 }
 
-async function patchEvent(calendarId: string, eventId: string, t: Todo) {
+async function patchEvent(calendarId: string, eventId: string, t: Todo, want: Desired) {
   await check(
     await gfetch(
       `${CAL}/calendars/${enc(calendarId)}/events/${enc(eventId)}?fields=id`,
-      jsonInit('PATCH', { ...desiredEvent(t), extendedProperties: { private: { [TODO_KEY]: t.id } } }),
+      jsonInit('PATCH', { ...want, extendedProperties: { private: { [TODO_KEY]: t.id } } }),
     ),
   )
 }
@@ -152,21 +176,21 @@ async function deleteEvent(calendarId: string, eventId: string) {
 export interface ReconcileResult {
   /** 할 일 ID → 이벤트 ID (캘린더에 있어야 하는 할 일만) */
   ids: Record<string, string>
-  /** 지우지 못한 이벤트 개수(다음 점검 때 다시 시도) */
+  /** 만들기·고치기·지우기에 실패한 일정 개수(다음 점검 때 다시 시도) */
   failed: number
 }
 
-/** 캘린더에 일정이 있어야 하는 할 일: 기한이 있고 아직 완료하지 않은 것 */
-export const wantsEvent = (t: Todo) => !!t.due && !t.done
+/** 캘린더에 일정이 있어야 하는 할 일: 기한 유무와 상관없이 아직 완료하지 않은 것 전부 */
+export const wantsEvent = (t: Todo) => !t.done
 
 /**
  * "플래너 할 일" 캘린더를 앱의 할 일 목록과 **완전히 똑같이** 맞춥니다(앱 전용 캘린더).
- * - 미완료 + 기한 있는 할 일 → 종일 일정 생성/수정(빠진 건 만들기)
+ * - 미완료 할 일 전부 → 종일 일정 생성/수정(날짜·제목 규칙은 desiredEvent)
  * - 그 밖의 일정은 모두 삭제: 완료한 할 일, 삭제·기한 삭제된 할 일, 앱에 없는 할 일,
  *   할 일 ID가 없는 일정(직접 넣은 것 포함), 같은 할 일의 중복
- * - 삭제가 실패해도 나머지는 계속 처리하고 실패 개수를 돌려줌
+ * - 하나가 실패해도 나머지는 계속 처리하고 실패 개수를 돌려줌
  */
-export async function reconcileTodos(calendarId: string, todos: Todo[]): Promise<ReconcileResult> {
+export async function reconcileTodos(calendarId: string, todos: Todo[], today: DateKey): Promise<ReconcileResult> {
   const events = await listAll(calendarId, 'showDeleted=false')
   const byTodo = new Map<string, CalEvent[]>()
   const extra: CalEvent[] = []
@@ -180,15 +204,18 @@ export async function reconcileTodos(calendarId: string, todos: Todo[]): Promise
   const wanted = todos.filter(wantsEvent)
   const wantedIds = new Set(wanted.map((t) => t.id))
   let failed = 0
-  const remove = async (e: CalEvent) => {
+  /** 실패해도 멈추지 않고 개수만 셈(로그인·네트워크 문제는 전체 중단) */
+  const attempt = async <T,>(fn: () => Promise<T>): Promise<T | null> => {
     try {
-      await deleteEvent(calendarId, e.id)
+      return await fn()
     } catch (err) {
       if (err instanceof AuthError || err instanceof NetworkError) throw err
       console.error(err)
       failed++
+      return null
     }
   }
+  const remove = (e: CalEvent) => attempt(() => deleteEvent(calendarId, e.id))
 
   for (const t of wanted) {
     const list = byTodo.get(t.id) ?? []
@@ -196,12 +223,13 @@ export async function reconcileTodos(calendarId: string, todos: Todo[]): Promise
       list.find((e) => e.id === eventIdFor(t.id)) ?? list.find((e) => e.id === t.calendarEventId) ?? list[0]
     for (const e of list) if (e !== keep) await remove(e)
 
-    const want = desiredEvent(t)
+    const want = desiredEvent(t, today)
     if (!keep) {
-      ids[t.id] = await insertEvent(calendarId, t)
+      const id = await attempt(() => insertEvent(calendarId, t, want))
+      if (id) ids[t.id] = id
     } else {
       if (keep.summary !== want.summary || keep.start?.date !== want.start.date || keep.end?.date !== want.end.date)
-        await patchEvent(calendarId, keep.id, t)
+        await attempt(() => patchEvent(calendarId, keep.id, t, want))
       ids[t.id] = keep.id
     }
   }

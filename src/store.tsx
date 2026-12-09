@@ -90,7 +90,9 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
       toggleTodo: (id) =>
         mutate((d) => ({
           ...d,
-          todos: d.todos.map((t) => (t.id === id ? { ...t, done: !t.done, updatedAt: Date.now() } : t)),
+          todos: d.todos.map((t) =>
+            t.id === id ? { ...t, done: !t.done, doneOn: t.done ? null : todayKey(), updatedAt: Date.now() } : t,
+          ),
         })),
       deleteTodo: (id) =>
         mutate((d) => ({
@@ -138,19 +140,28 @@ export function usePlanner(): Store {
 // ---- 조회 헬퍼 ----
 export const todosOn = (data: PlannerData, date: DateKey) => data.todos.filter((t) => t.date === date)
 
+/** 할 일이 이어지는 마지막 날: 기한이 만든 날 이후면 기한, 아니면 만든 날 */
+export const spanEnd = (t: Todo): DateKey => (t.due && t.due > t.date ? t.due : t.date)
+
 /**
- * 일간 화면에 보일 할 일. 할 일의 날짜(date)는 절대 바꾸지 않고(이월로 옮기지 않음), 보여주기만 함.
- * 오늘 화면에는 그날 할 일에 더해, 미완료 할 일 중
- * - 날짜가 오늘 이전인 것(예전 이월 기능 대신)
- * - 기한이 오늘이거나 지난 것(날짜가 미래여도)
- * 을 함께 보여줌. 구글 캘린더 일정은 지금처럼 기한 날짜 기준
+ * 할 일이 날짜 D의 목록에 보이는지(일간·주간·월간·개수 공통 규칙). 할 일의 date·due는 바꾸지 않음.
+ * - 미완료: 만든 날 ≤ D ≤ 기한이면 매일 보임. 그리고 오늘 화면에는 기한(또는 날짜)이 지난 것도 보임
+ * - 완료: 만든 날부터 완료한 날까지(기한 이내) + 완료한 날에 완료로 보이고, 그다음 날부터는 안 보임
  */
+export function visibleOn(t: Todo, d: DateKey, today: DateKey): boolean {
+  const end = spanEnd(t)
+  if (!t.done) {
+    if (t.date <= d && d <= end) return true
+    return d === today && (end < today || (!!t.due && t.due <= today))
+  }
+  const doneOn = t.doneOn ?? t.date
+  if (d === t.date || d === doneOn) return true
+  return t.date <= d && d <= end && d <= doneOn
+}
+
+/** 날짜 D에 보일 할 일 목록 */
 export const todosForDay = (data: PlannerData, date: DateKey, today: DateKey) =>
-  data.todos.filter(
-    (t) =>
-      t.date === date ||
-      (date === today && !t.done && (t.date < today || (!!t.due && t.due <= today))),
-  )
+  data.todos.filter((t) => visibleOn(t, date, today))
 
 export const dueOn = (data: PlannerData, date: DateKey) => data.todos.filter((t) => t.due === date)
 export const scheduleOn = (data: PlannerData, date: DateKey) =>

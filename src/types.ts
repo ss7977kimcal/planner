@@ -8,6 +8,8 @@ export interface Todo {
   date: DateKey
   /** 마감일 */
   due: DateKey | null
+  /** 완료한 날(완료 취소하면 null). 예전 데이터엔 없음 → 만든 날에 완료한 것으로 봄 */
+  doneOn?: DateKey | null
   createdAt: number
   updatedAt: number
   /** "플래너 할 일" 캘린더에 만들어진 일정 ID */

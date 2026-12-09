@@ -1,6 +1,6 @@
 import { ChevronRight } from 'lucide-react'
 import { WEEKDAYS_KO, formatShort, weekDays, weekdayIndex, type DateKey } from '../lib/date'
-import { dueOn, scheduleOn, todosOn, usePlanner } from '../store'
+import { scheduleOn, todosForDay, usePlanner, visibleOn } from '../store'
 import { useCalendar } from '../calendar'
 import { gcalCounts, type GEvent } from '../lib/calendar'
 import type { PlannerData } from '../types'
@@ -12,9 +12,13 @@ export interface DayItem {
   key: string
 }
 
-/** 하루치 표시 항목: 마감 → 일정(앱 계획 + 구글 캘린더, 시간순) → 할 일 순 */
-export function dayItems(data: PlannerData, date: DateKey, gevents: GEvent[] = []): DayItem[] {
-  const dues = dueOn(data, date)
+/**
+ * 하루치 표시 항목: 마감 → 일정(앱 계획 + 구글 캘린더, 시간순) → 할 일 순.
+ * 할 일은 일간 화면과 같은 규칙(todosForDay: 만든 날~기한 매일, 완료하면 다음 날부터 숨김)
+ */
+export function dayItems(data: PlannerData, date: DateKey, today: DateKey, gevents: GEvent[] = []): DayItem[] {
+  const visible = todosForDay(data, date, today)
+  const dues = visible.filter((t) => t.due === date)
   const dueIds = new Set(dues.map((t) => t.id))
   const timed: (DayItem & { sort: string })[] = [
     ...scheduleOn(data, date).map((p) => ({
@@ -33,7 +37,7 @@ export function dayItems(data: PlannerData, date: DateKey, gevents: GEvent[] = [
   return [
     ...dues.map((t) => ({ kind: t.done ? ('done' as const) : ('due' as const), text: `마감 · ${t.title}`, key: `d${t.id}` })),
     ...timed.map(({ kind, text, key }) => ({ kind, text, key })),
-    ...todosOn(data, date)
+    ...visible
       .filter((t) => !dueIds.has(t.id))
       .sort((a, b) => Number(a.done) - Number(b.done))
       .map((t) => ({ kind: t.done ? ('done' as const) : ('todo' as const), text: t.title, key: `t${t.id}` })),
@@ -59,7 +63,8 @@ export function WeekView({ date, onOpenDay }: { date: DateKey; onOpenDay: (d: Da
   const { data, today } = usePlanner()
   const { events } = useCalendar()
   const days = weekDays(date)
-  const weekTodos = data.todos.filter((t) => t.date >= days[0] && t.date <= days[6])
+  // 이번 주 어느 날이든 목록에 보이는 할 일(일간 화면과 같은 규칙, 여러 날 보여도 한 번만 셈)
+  const weekTodos = data.todos.filter((t) => days.some((d) => visibleOn(t, d, today)))
   // 완료 개수: 이번 주 할 일 + 이번 주 구글 캘린더 일정
   const weekGcal = days.map((d) => gcalCounts(d, events[d], data.gcalDone))
   const totalCount = weekTodos.length + weekGcal.reduce((n, c) => n + c.total, 0)
@@ -80,7 +85,7 @@ export function WeekView({ date, onOpenDay }: { date: DateKey; onOpenDay: (d: Da
       </div>
 
       {days.map((d) => {
-        const items = dayItems(data, d, events[d])
+        const items = dayItems(data, d, today, events[d])
         const wd = weekdayIndex(d)
         const isToday = d === today
         return (

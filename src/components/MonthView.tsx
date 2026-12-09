@@ -19,7 +19,7 @@ export function MonthView({
   const { data, today } = usePlanner()
   const { events } = useCalendar()
   const grid = monthGrid(date)
-  const items = dayItems(data, date, events[date])
+  const items = dayItems(data, date, today, events[date])
 
   return (
     <div className="space-y-3">
